@@ -1,11 +1,20 @@
-# AeroDisk Radar
+<p align="center">
+  <img src="assets/banner.svg" alt="AeroDisk Radar — Otimizador Windows Avançado com IA Local" width="100%" />
+</p>
 
-[![Versão](https://img.shields.io/badge/versão-3.0.0-blue.svg)]()
-[![Licença](https://img.shields.io/badge/licença-MIT-green.svg)](LICENSE)
-[![Plataforma](https://img.shields.io/badge/plataforma-Windows%2010%2F11-lightgrey.svg)]()
-[![Python](https://img.shields.io/badge/Python-3.10%2B-brightgreen.svg)](https://python.org)
-[![FastAPI](https://img.shields.io/badge/FastAPI-0.115%2B-009688.svg)](https://fastapi.tiangolo.com)
-[![Ollama](https://img.shields.io/badge/Ollama-Local%20AI-orange.svg)](https://ollama.com)
+<p align="center">
+  <a href="https://github.com/lcszero44-cell/AeroDisk-Radar/releases"><img src="https://img.shields.io/github/v/release/lcszero44-cell/AeroDisk-Radar?style=for-the-badge&label=Release&color=22c55e&logo=github" alt="Release"></a>
+  <a href="https://github.com/lcszero44-cell/AeroDisk-Radar/blob/main/LICENSE"><img src="https://img.shields.io/github/license/lcszero44-cell/AeroDisk-Radar?style=for-the-badge&color=16a34a" alt="License"></a>
+  <a href="https://github.com/lcszero44-cell/AeroDisk-Radar/stargazers"><img src="https://img.shields.io/github/stars/lcszero44-cell/AeroDisk-Radar?style=for-the-badge&color=3b82f6&logo=github" alt="Stars"></a>
+  <a href="https://github.com/lcszero44-cell/AeroDisk-Radar/issues"><img src="https://img.shields.io/github/issues/lcszero44-cell/AeroDisk-Radar?style=for-the-badge&color=fbbf24&logo=github" alt="Issues"></a>
+  <br/>
+  <a href="https://www.python.org/downloads/"><img src="https://img.shields.io/badge/Python-3.10%2B-22c55e?style=for-the-badge&logo=python&logoColor=white" alt="Python"></a>
+  <a href="https://fastapi.tiangolo.com/"><img src="https://img.shields.io/badge/FastAPI-0.115%2B-3b82f6?style=for-the-badge&logo=fastapi&logoColor=white" alt="FastAPI"></a>
+  <a href="https://ollama.com/"><img src="https://img.shields.io/badge/Ollama-Local%20AI-a855f7?style=for-the-badge&logo=ollama&logoColor=white" alt="Ollama"></a>
+  <a href="https://learn.microsoft.com/en-us/windows/win32/"><img src="https://img.shields.io/badge/Win32%20API-Native-fbbf24?style=for-the-badge&logo=windows&logoColor=white" alt="Win32 API"></a>
+  <a href="https://github.com/lcszero44-cell/AeroDisk-Radar"><img src="https://img.shields.io/badge/Platform-Windows%2010%2F11-22d3ee?style=for-the-badge&logo=windows&logoColor=white" alt="Platform"></a>
+  <a href="https://github.com/lcszero44-cell/AeroDisk-Radar"><img src="https://img.shields.io/badge/Mode-100%25%20Local%20Only-22c55e?style=for-the-badge&logo=shield&logoColor=white" alt="100% Local"></a>
+</p>
 
 ---
 
@@ -26,25 +35,243 @@
 
 ---
 
-## ⚡ Principais Funcionalidades
+## 🏗️ Arquitetura do Sistema
 
-| Módulo | Descrição |
-|--------|-----------|
-| **🧠 RAM Auto-Pilot** | Watchdog silencioso (10s) → `EmptyWorkingSet` nativo em processos inativos (protege IA/Ollama, Docker, VS Code, navegadores, jogo em foreground). Log persistente de quanto liberou. |
-| **💾 Storage Radar** | Scanner assíncrono multi-thread (até 12 workers) com cache de árvore completa. Filtros: **Gigantes (>1 GB)**, **Esquecidos (>60 dias)**, **Projetos Dev** (node_modules, .next, venv), **Modelos IA/Jogos**. Bolhas interativas (D3.js) com drill-down. |
-| **🤖 Traffic-Light Advisor** | Varredura C: e D: → cards coloridos: **Verde** = duplicatas BLAKE2b, installers antigos (>15d), caches reconstruíveis; **Amarelo** = pastas >500 MB sem uso >60d + build caches inativos >30d; **Vermelho** = projetos dev, `.ollama`, `huggingface`, jogos, pastas do Windows — com botão **1-clique "Migrar para D:"** (junction atômica + restore point). |
-| **🔍 Diagnóstico IA Local** | Cliente Ollama (`keep_alive=2m`) com fallback heurístico. 3 features: **Auditor de Bolha** (explica risco), **Scanner de Duplicatas Gigantes** (head+tail 64 KB BLAKE2b), **Raio-X de Lentidão** (processos suspeitos + alívio 1-clique). |
-| **🧹 Limpeza Avançada** | 6 categorias seguras: %TEMP%, Windows Temp, Thumbnails/IconCache, Logs/Crash Dumps antigos, GPU Shader Caches (NVIDIA/AMD/Intel), Lixeira (SHEmptyRecycleBinW). **Dry-Run** obrigatório antes de executar. Ponto de restauração automático. |
-| **🚀 Turbo Mode** | `powercfg /setactive` Alto Desempenho + `net stop WSearch SysMain`. Restaura plano anterior e serviços ao desativar. Requer Admin. |
-| **📅 Agendamento Semanal** | Cria Task Scheduler `AeroDiskRadar_WeeklyGreenClean` → roda headless (`--weekly-green-clean`): scan Advisor → deleta só Verdes (Recycle Bin) + RAM trim + métricas Antes/Depois. |
-| **📊 Métricas Antes/Depois** | Baseline persistente: SSD C: livre, RAM disponível, boot time, apps de inicialização. Delta automático a cada limpeza. |
-| **🛡️ Escudos Permanentes** | **NUNCA** toca: Ollama/Docker/WSL (`ollama.exe`, `vmmem`, `docker desktop.exe`), Dev (`code.exe`, `node.exe`, `python.exe`, `git.exe`), Windows Core (`explorer.exe`, `lsass.exe`, `dwm.exe`), navegadores, sua whitelist customizada. |
-| **🖥️ Interface Desktop** | PyWebView2 (Edge Chromium) — janela nativa 1360×860, **fechar 'X' esconde na System Tray** (mantém RAM Auto-Pilot ativo). Menu Tray: Abrir, Aliviar RAM Agora, Piloto Automático (toggle), Sair Completo (restaura Turbo). |
-| **📦 Executável Standalone** | `pyinstaller --onefile --noconsole` → `AeroDiskRadar.exe` (~27 MB) + instalador Inno Setup (`.iss`) para distribuição comercial. |
+```mermaid
+flowchart TB
+    subgraph UI["🖥️ Interface Desktop"]
+        TRAY[("System Tray<br/>pystray + pywebview")]
+        WEBVIEW[["WebView2 / Navegador<br/>SPA Dashboard :8765"]]
+        D3[["D3.js v7<br/>Bolhas Interativas Storage Radar"]]
+    end
+    
+    subgraph API["🌐 Backend FastAPI (127.0.0.1:8765)"]
+        REST[["REST Endpoints<br/>/api/*"]]
+        WS[["WebSocket / Socket.io<br/>Tempo Real"]]
+        SCHED[["Scheduler APScheduler<br/>Tarefas Agendadas"]]
+    end
+    
+    subgraph CORE["⚙️ Núcleo de Otimização"]
+        RAM[["RAM Auto-Pilot Watchdog<br/>EmptyWorkingSet Win32<br/>Threshold 85% • Cooldown 5min"]]
+        STORAGE[["Storage Radar Scanner<br/>os.scandir Multi-thread (12 workers)<br/>Cache Árvore + Filtros"]]
+        ADVISOR[["Traffic-Light Advisor<br/>Verde/Amarelo/Vermelho<br/>BLAKE2b Dup Scanner"]]
+        JUNCTION[["Junction Engine<br/>move_folder_atomic + Junction<br/>Restore Point Auto"]]
+        CLEANER[["Advanced Cleaner<br/>6 Categorias Seguras<br/>Dry-Run + Recycle Bin"]]
+        TURBO[["Turbo Mode Controller<br/>powercfg + net stop services<br/>Restaura Auto"]]
+        STARTUP[["Startup Manager<br/>HKCU/HKLM Run Keys<br/>Backup Reversível"]]
+        DEV_CACHE[["Dev Cache Cleaner<br/>node_modules/.next/venv/__pycache__<br/>Órfãos + Tamanho"]]
+    end
+    
+    subgraph AI["🤖 IA Local (Ollama)"]
+        OLLAMA[["Ollama Client HTTP<br/>keep_alive=2m<br/>Modelos: Qwen/Llama/Gemma/Phi"]]
+        BUBBLE[["Bubble Auditor<br/>Explica Risco da Pasta"]]
+        DUP[["Duplicate Scanner<br/>Head+Tail 64KB BLAKE2b<br/>>500MB"]]
+        XRAY[["Bottleneck X-Ray<br/>Processos Suspeitos<br/>Alívio 1-Clique"]]
+    end
+    
+    subgraph SYSTEM["🔧 Windows Internals"]
+        KERNEL32[("kernel32.dll<br/>EmptyWorkingSet<br/>CreateJunction")]
+        PSAPI[("psapi.dll<br/>Process Memory Info")]
+        POWERCFG[("powercfg.exe<br/>Planos de Energia")]
+        SCM[("SCM<br/>WSearch, SysMain")]
+        TASKSCHED[("Task Scheduler COM<br/>WeeklyGreenClean")]
+        SHELL[("Shell.Application<br/>SHEmptyRecycleBinW<br/>Undo Delete")]
+        VSS[("VSSAPI<br/>CreateRestorePoint")]
+    end
+    
+    TRAY --> WEBVIEW
+    WEBVIEW --> D3
+    WEBVIEW --> REST & WS
+    REST --> RAM & STORAGE & ADVISOR & JUNCTION & CLEANER & TURBO & STARTUP & DEV_CACHE
+    WS --> RAM & STORAGE & ADVISOR
+    SCHED --> CLEANER & RAM
+    ADVISOR --> BUBBLE & DUP & XRAY
+    BUBBLE & DUP & XRAY --> OLLAMA
+    RAM --> KERNEL32 & PSAPI
+    STORAGE --> KERNEL32
+    JUNCTION --> KERNEL32 & VSS
+    CLEANER --> SHELL & KERNEL32
+    TURBO --> POWERCFG & SCM
+    STARTUP --> KERNEL32
+    SCHED --> TASKSCHED
+    
+    classDef ui fill:#0a0f1a,stroke:#22c55e,stroke-width:2px,color:#fff
+    classDef api fill:#111827,stroke:#3b82f6,stroke-width:2px,color:#fff
+    classDef core fill:#0f172a,stroke:#fbbf24,stroke-width:2px,color:#fff
+    classDef ai fill:#1e1b4b,stroke:#a855f7,stroke-width:2px,color:#fff
+    classDef sys fill:#050a14,stroke:#ef4444,stroke-width:2px,color:#fff
+    
+    class TRAY,WEBVIEW,D3 ui
+    class REST,WS,SCHED api
+    class RAM,STORAGE,ADVISOR,JUNCTION,CLEANER,TURBO,STARTUP,DEV_CACHE core
+    class OLLAMA,BUBBLE,DUP,XRAY ai
+    class KERNEL32,PSAPI,POWERCFG,SCM,TASKSCHED,SHELL,VSS sys
+```
 
 ---
 
-## 🏗️ Arquitetura do Projeto
+## ⚡ Principais Funcionalidades
+
+<details open>
+<summary><strong>🧠 RAM Auto-Pilot Watchdog</strong></summary>
+
+| Parâmetro | Valor | Descrição |
+|-----------|-------|-----------|
+| **Intervalo** | 10 segundos | Verificação periódica de uso de RAM |
+| **Threshold** | 85% (configurável) | Dispara limpeza acima deste limite |
+| **Cooldown** | 5 minutos | Anti-thrashing entre limpezas |
+| **Método** | `EmptyWorkingSet` (Win32) | Libera working set sem fechar processo |
+| **Escudos** | Ollama, Docker, WSL, VS Code, Navegadores, Python, Node, Git, Windows Core + Whitelist | Processos **nunca** tocados |
+| **Log** | Persistente JSON | Horário, RAM antes/depois, MB liberados, PIDs trimmados |
+
+</details>
+
+<details open>
+<summary><strong>💾 Storage Radar Ultra-Rápido</strong></summary>
+
+- **Scanner assíncrono multi-thread** — até 12 workers paralelos com `os.scandir`
+- **Cache de árvore completa** — reescaneio incremental em milissegundos
+- **Filtros inteligentes:**
+  - 🔴 **Gigantes** (>1 GB)
+  - 🟡 **Esquecidos** (>60 dias sem acesso)
+  - 🟣 **Projetos Dev** (node_modules, .next, .venv, __pycache__, target, dist, build)
+  - 🟠 **Modelos IA/Jogos** (.ollama, huggingface, steamapps, EpicGames)
+- **Visualização D3.js v7** — Bolhas interativas com drill-down, hover com detalhes (tamanho, último acesso, escudo ativo)
+- **Ações 1-clique:** Abrir no Explorer, Excluir (Lixeira/Permanente), Migrar para D:
+
+</details>
+
+<details>
+<summary><strong>🤖 Traffic-Light Advisor (Recomendações Inteligentes)</strong></summary>
+
+| Cor | Critério | Ação Recomendada |
+|-----|----------|------------------|
+| 🟢 **Verde** | Duplicatas BLAKE2b idênticas, installers >15 dias, caches reconstruíveis (thumbnails, iconcache, shader cache) | **Excluir (Lixeira)** ou **Migrar para D:** |
+| 🟡 **Amarelo** | Pastas >500 MB sem uso >60 dias, build caches inativos >30 dias | **Revisar** → Migrar ou Excluir |
+| 🔴 **Vermelho** | Projetos dev ativos, `.ollama`, `huggingface`, jogos, pastas Windows, whitelist usuário | **NUNCA TOCAR** — apenas "Abrir no Explorer" |
+
+- **Varredura simultânea C: e D:**
+- **Cards coloridos** com tamanho, última modificação, badge de escudo
+- **Botões de lote:** "Limpar Tudo Verde", "Melhores Opções SSD C:" (com Dry-Run obrigatório)
+
+</details>
+
+<details>
+<summary><strong>🔍 Diagnóstico IA Local (Ollama)</strong></summary>
+
+| Feature | Descrição |
+|---------|-----------|
+| **Auditor de Bolha** | Selecione pasta no Radar → "Explicar com IA" → recebe: risco, sugestão, comando seguro |
+| **Scanner Duplicatas Gigantes** | Scan >500 MB → Hash BLAKE2b (head+tail 64 KB) → Grupos idênticos → Delete seletivo |
+| **Raio-X de Lentidão** | Lista processos suspeitos (fora whitelists, alto CPU/RAM/disk) → Alívio 1-clique seguro |
+
+- **Cliente Ollama nativo** com `keep_alive=2m` (modelo quente)
+- **Auto-seleção de modelo** (qwen2.5, llama3.2, gemma2, phi3, mistral)
+- **Fallback heurístico** se Ollama offline
+
+</details>
+
+<details>
+<summary><strong>🧹 Limpeza Avançada (6 Categorias Seguras)</strong></summary>
+
+| Categoria | O que Limpa | Método |
+|-----------|-------------|--------|
+| **%TEMP% / Windows Temp** | Arquivos temporários de usuário e sistema | `send2trash` (Lixeira) |
+| **Thumbnails / IconCache** | `thumbcache_*.db`, `iconcache.db` | Reconstruídos automaticamente pelo Windows |
+| **Logs / Crash Dumps** | `*.log`, `*.dmp`, `*.wer` > 7 dias | Lixeira |
+| **GPU Shader Caches** | NVIDIA (`NV_Cache`), AMD (`ShaderCache`), Intel | Lixeira — reconstruídos no próximo uso |
+| **Lixeira** | Esvaziamento controlado | `SHEmptyRecycleBinW` (Shell API) |
+| **Caches Dev Órfãos** | `node_modules`, `.next`, `venv`, `__pycache__`, `target`, `dist` de pastas sem `package.json`/`.git` | Detecção de órfão + Lixeira |
+
+- **Dry-Run obrigatório** antes de qualquer execução real
+- **Ponto de restauração automático** (VSSAPI) antes de limpar
+- **Relatório final:** MB/GB liberados, arquivos removidos, breakdown por categoria
+
+</details>
+
+<details>
+<summary><strong>🚀 Turbo Mode (Alto Desempenho)</strong></summary>
+
+- **Ativa:** Plano de energia "Alto Desempenho" (`powercfg /setactive`)
+- **Pausa serviços:** `WSearch` (Windows Search) + `SysMain` (Superfetch/Prefetch)
+- **Restauração automática:** Ao desativar Turbo ou ao sair do app (menu Tray → "Sair Completamente")
+- **Requer Admin** — UAC prompt na ativação
+- **Persiste estado** em `aerodisk_config.json` (plano anterior, serviços parados)
+
+</details>
+
+<details>
+<summary><strong>📅 Agendamento Semanal Automatizado</strong></summary>
+
+- Cria Task Scheduler: `AeroDiskRadar_WeeklyGreenClean`
+- Executa **headless** (`--weekly-green-clean`):
+  1. Scan Advisor completo (C: + D:)
+  2. Deleta **apenas itens Verdes** → Lixeira
+  3. RAM Trim (`EmptyWorkingSet`)
+  4. Registra métricas Antes/Depois (SSD livre, RAM disponível, apps startup)
+- Silencioso, sem interface, logs em `history_log.json`
+
+</details>
+
+<details>
+<summary><strong>📊 Métricas Antes/Depois (Baseline Persistente)</strong></summary>
+
+| Métrica | Capturada |
+|---------|-----------|
+| **SSD C: Livre** | GB disponíveis |
+| **RAM Disponível** | GB livres |
+| **Boot Time** | Segundos (via WMI) |
+| **Apps Inicialização** | Contagem habilitadas (HKCU/HKLM Run) |
+| **Delta Automático** | Comparação a cada limpeza/agendamento |
+
+</details>
+
+<details>
+<summary><strong>🛡️ Escudos Permanentes (NUNCA Tocados)</strong></summary>
+
+| Categoria | Processos Protegidos |
+|-----------|---------------------|
+| **IA / Containers** | `ollama.exe`, `vmmem`, `docker desktop.exe`, `com.docker.backend.exe` |
+| **Desenvolvimento** | `code.exe`, `node.exe`, `python.exe`, `git.exe`, `pnpm.exe`, `npm.exe` |
+| **Windows Core** | `explorer.exe`, `lsass.exe`, `csrss.exe`, `dwm.exe`, `winlogon.exe`, `services.exe` |
+| **Navegadores** | `chrome.exe`, `msedge.exe`, `firefox.exe`, `brave.exe`, `opera.exe` |
+| **Jogos / Steam** | `steam.exe`, `steamwebhelper.exe`, `GameOverlayUI.exe` + whitelist custom |
+
+> Configure sua **Whitelist** em Configurações → adiciona proteção extra para seus apps críticos.
+
+</details>
+
+<details>
+<summary><strong>🖥️ Interface Desktop (PyWebView2 + System Tray)</strong></summary>
+
+- **Janela nativa** 1360×860 via WebView2 (Edge Chromium)
+- **Fechar 'X' = Esconde na System Tray** (mantém RAM Auto-Pilot ativo em background)
+- **Menu Tray:** Abrir Dashboard, Aliviar RAM Agora, Piloto Automático (Toggle), Sair Completamente (restaura Turbo + para watchdog)
+- **SPA Dashboard:** Tailwind CSS + D3.js bolhas, glassmorphism, neon accents, dark mode nativo
+
+</details>
+
+<details>
+<summary><strong>📦 Executável Standalone & Instalador Comercial</strong></summary>
+
+```bash
+# Build rápido (PyInstaller --onefile --noconsole)
+.\build.bat
+# → AeroDiskRadar.exe (~27 MB)
+
+# Build + Instalador Inno Setup
+.\build_installer.bat
+# → Setup.exe instalador completo
+
+# Pipeline comercial (versionamento, ícone, assinatura)
+.\gerar_instalador_comercial.bat
+```
+
+</details>
+
+---
+
+## 🏗️ Estrutura do Projeto
 
 ```
 OptimizerPro/
@@ -60,11 +287,11 @@ OptimizerPro/
 ├── history_log.json            # Log de deleções/migrações (undo 1-clique)
 ├── .gitignore
 ├── assets/
-│   └── aerodisk.ico            # Ícone da bandeja/janela
+│   ├── aerodisk.ico            # Ícone da bandeja/janela
+│   └── banner.svg              # Banner 3D Hero (este arquivo)
 ├── backend/
 │   ├── __init__.py
 │   ├── main.py                 # FastAPI app + endpoints REST + Win32 bindings
-│   ├── config.py               # (implícito em main.py: paths, whitelists, shields)
 │   ├── advisor.py              # Traffic-Light Advisor (Green/Yellow/Red)
 │   ├── ai_diagnostics.py       # Ollama client + Duplicate Scanner + Bottleneck X-Ray
 │   ├── kernel_storage.py       # Junctions atômicas, restore points, WSL move, SSD trim
@@ -102,12 +329,16 @@ ollama pull llama3.2:3b
 
 ## 🚀 Instalação e Execução
 
-### Opção A — Executável Standalone (Usuário Final)
-1. Baixe o `AeroDiskRadar.exe` (ou rode o instalador `.msi`/`Setup.exe`)
+<details>
+<summary><strong>📦 Opção A — Executável Standalone (Usuário Final)</strong></summary>
+
+1. Baixe o `AeroDiskRadar.exe` (ou rode o instalador `Setup.exe` do Release)
 2. Dê duplo clique — abre na System Tray + janela WebView2
 3. (Opcional) Crie atalho na Inicialização do Windows com `--minimized` para rodar silencioso no boot
+</details>
 
-### Opção B — Desenvolvimento (Código Fonte)
+<details open>
+<summary><strong>🛠️ Opção B — Desenvolvimento (Código Fonte)</strong></summary>
 
 ```powershell
 # 1. Clone o repositório
@@ -132,64 +363,95 @@ python launcher.py --minimized
 ```
 
 A interface abre em `http://127.0.0.1:8765` (WebView2 nativo ou navegador fallback).
+</details>
 
 ---
 
 ## 🖥️ Como Usar (Guia Rápido)
 
-### 1. **Dashboard Inicial** — Telemetria em tempo real
+<details>
+<summary><strong>1. Dashboard Inicial — Telemetria em Tempo Real</strong></summary>
+
 - CPU, RAM, Discos (C:, D:, etc.) com % uso e espaço livre
 - Status do Turbo Mode, RAM Auto-Pilot, Ollama
 - Downloads ativos detectados (protege navegadores)
+</details>
 
-### 2. **Dar Geral (Limpeza Completa)** — Botão principal
+<details>
+<summary><strong>2. Dar Geral (Limpeza Completa) — Botão Principal</strong></summary>
+
 - **Dry-Run** (simulação): mostra o que seria limpo sem apagar nada
 - **Executar**: cria Ponto de Restauração → limpa RAM (EmptyWorkingSet) → limpa Junk seguro → (opcional) caches dev órfãos → (opcional) Turbo Mode
 - Relatório final: MB/GB liberados, processos trimmados, arquivos removidos, breakdown por categoria
+</details>
 
-### 3. **Storage Radar (Análise de Disco)**
+<details>
+<summary><strong>3. Storage Radar (Análise de Disco)</strong></summary>
+
 - Selecione drive (C: ou D:) → **Escanear**
 - Filtros: **Todos**, **Gigantes (>1 GB)**, **Esquecidos (>60 dias)**, **Projetos Dev**, **IA/Jogos**
 - Bolhas D3.js interativas: clique → drill-down; hover → detalhes (tamanho, último acesso, escudo)
 - Botão **Abrir no Explorer** ou **Excluir (Lixeira / Permanente)** com confirmação
+</details>
 
-### 4. **Assistente (Traffic-Light Advisor)**
+<details>
+<summary><strong>4. Assistente (Traffic-Light Advisor)</strong></summary>
+
 - **Escanear C: e D:** → cards coloridos:
   - 🟢 **Verde** = seguro excluir / melhor opção mover para D: (duplicatas, installers velhos, caches)
   - 🟡 **Amarelo** = atenção: >60 dias sem uso OU build cache inativo >30d
   - 🔴 **Vermelho** = risco crítico: projetos dev, modelos IA, jogos, pastas Windows
 - **Ações 1-clique**: `Excluir (Lixeira)`, `Migrar para D:` (cria junction atômica + restore point), `Abrir no Explorer`
 - **Limpar Tudo Verde** / **Melhores Opções SSD C:** — execução em lote com Dry-Run obrigatório
+</details>
 
-### 5. **IA Local (Ollama)**
+<details>
+<summary><strong>5. IA Local (Ollama)</strong></summary>
+
 - **Status**: online/offline, modelo selecionado, keep_alive=2m
 - **Auditar Bolha**: selecione uma pasta no Radar → "Explicar com IA" → recebe risco, sugestão, comando seguro
 - **Duplicatas Gigantes**: scan >500 MB → hash BLAKE2b head+tail 64 KB → grupos idênticos → delete seletivo
 - **Raio-X de Lentidão**: diagnostica processos suspeitos (fora whitelists) → alívio 1-clique seguro
+</details>
 
-### 6. **Piloto Automático RAM (>85%)**
+<details>
+<summary><strong>6. Piloto Automático RAM (>85%)</strong></summary>
+
 - Toggle no menu Tray ou Dashboard
 - Monitora a cada 10s, cooldown 5 min anti-thrashing
 - Log persistente: horário, RAM antes/depois, MB liberados, processos trimmados
+</details>
 
-### 7. **Modo Turbo (Alto Desempenho)**
+<details>
+<summary><strong>7. Modo Turbo (Alto Desempenho)</strong></summary>
+
 - Requer Admin
 - Ativa: Plano "Alto Desempenho" + pausa WSearch (indexação) e SysMain (Superfetch)
 - Restaura automaticamente ao desligar ou ao sair do app (menu Tray → Sair Completamente)
+</details>
 
-### 8. **Agendamento Semanal**
+<details>
+<summary><strong>8. Agendamento Semanal</strong></summary>
+
 - Ative "Agendamento Semanal" → cria Task `AeroDiskRadar_WeeklyGreenClean`
 - Roda silencioso: só itens Verdes → Lixeira + RAM trim + métricas
+</details>
 
-### 9. **Histórico & Desfazer**
+<details>
+<summary><strong>9. Histórico & Desfazer</strong></summary>
+
 - `history_log.json` → últimas 100 ações (excluir, migrar)
 - **Desfazer Último**: restaura da Lixeira (COM Shell) ou reverte Junction (move de volta para C:)
 - **Abrir Lixeira**: botão direto no histórico
+</details>
 
-### 10. **Gerenciador de Inicialização**
+<details>
+<summary><strong>10. Gerenciador de Inicialização</strong></summary>
+
 - Lista HKCU e HKLM `Run` entries
 - Toggle on/off com backup reversível (chave `AeroDiskRadar_Startup_Backup`)
 - Contagem de apps habilitados nas métricas Antes/Depois
+</details>
 
 ---
 
@@ -209,7 +471,7 @@ A interface abre em `http://127.0.0.1:8765` (WebView2 nativo ou navegador fallba
     "threshold_percent": 85.0
   },
   "last_clean": {
-    "timestamp": "23/11/2026 14:30:00",
+    "timestamp": "24/11/2026 14:30:00",
     "processes_closed_count": 12,
     "ram_freed_gb": 1.2,
     "junk_removed_gb": 0.8
@@ -309,6 +571,10 @@ MIT License — Use, modifique e distribua livremente. Veja [LICENSE](LICENSE).
 
 ---
 
-**Feito com ❤️ para usuários Windows que querem controle total sobre RAM, disco e privacidade — sem nuvem, sem mensalidade, sem telemetria.**
+<p align="center">
+  <strong>Feito com ❤️ para usuários Windows que querem controle total sobre RAM, disco e privacidade — sem nuvem, sem mensalidade, sem telemetria.</strong>
+</p>
 
-> **AeroDisk Radar** — Seu SSD agradece. Sua RAM respira. Seus dados ficam seus.
+<p align="center">
+  <strong>AeroDisk Radar</strong> — Seu SSD agradece. Sua RAM respira. Seus dados ficam seus.
+</p>

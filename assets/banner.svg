@@ -1,0 +1,345 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 360" width="1280" height="360">
+  <defs>
+    <!-- Gradientes profundos cyber-dark -->
+    <linearGradient id="bgGradient" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" style="stop-color:#050a10"/>
+      <stop offset="30%" style="stop-color:#0a1428"/>
+      <stop offset="65%" style="stop-color:#08101f"/>
+      <stop offset="100%" style="stop-color:#03060c"/>
+    </linearGradient>
+
+    <linearGradient id="neonGreen" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" style="stop-color:#22c55e"/>
+      <stop offset="50%" style="stop-color:#16a34a"/>
+      <stop offset="100%" style="stop-color:#15803d"/>
+    </linearGradient>
+
+    <linearGradient id="neonAmber" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" style="stop-color:#fbbf24"/>
+      <stop offset="50%" style="stop-color:#f59e0b"/>
+      <stop offset="100%" style="stop-color:#d97706"/>
+    </linearGradient>
+
+    <linearGradient id="neonRed" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" style="stop-color:#ef4444"/>
+      <stop offset="50%" style="stop-color:#dc2626"/>
+      <stop offset="100%" style="stop-color:#b91c1c"/>
+    </linearGradient>
+
+    <linearGradient id="neonBlue" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" style="stop-color:#3b82f6"/>
+      <stop offset="50%" style="stop-color:#2563eb"/>
+      <stop offset="100%" style="stop-color:#1d4ed8"/>
+    </linearGradient>
+
+    <linearGradient id="textGradient" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" style="stop-color:#ffffff"/>
+      <stop offset="30%" style="stop-color:#dcfce7"/>
+      <stop offset="60%" style="stop-color:#bbf7d0"/>
+      <stop offset="100%" style="stop-color:#86efac"/>
+    </linearGradient>
+
+    <linearGradient id="accentGradient" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" style="stop-color:#22c55e"/>
+      <stop offset="50%" style="stop-color:#3b82f6"/>
+      <stop offset="100%" style="stop-color:#fbbf24"/>
+    </linearGradient>
+
+    <linearGradient id="radarSweep" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" style="stop-color:#22c55e" stop-opacity="0"/>
+      <stop offset="40%" style="stop-color:#22c55e" stop-opacity="0.8"/>
+      <stop offset="50%" style="stop-color:#22c55e" stop-opacity="1"/>
+      <stop offset="60%" style="stop-color:#22c55e" stop-opacity="0.8"/>
+      <stop offset="100%" style="stop-color:#22c55e" stop-opacity="0"/>
+    </linearGradient>
+
+    <!-- Glow filters -->
+    <filter id="glowStrong" x="-50%" y="-50%" width="200%" height="200%">
+      <feGaussianBlur stdDeviation="10" result="blur"/>
+      <feMerge>
+        <feMergeNode in="blur"/>
+        <feMergeNode in="SourceGraphic"/>
+      </feMerge>
+    </filter>
+
+    <filter id="glowSoft" x="-50%" y="-50%" width="200%" height="200%">
+      <feGaussianBlur stdDeviation="4" result="blur"/>
+      <feMerge>
+        <feMergeNode in="blur"/>
+        <feMergeNode in="SourceGraphic"/>
+      </feMerge>
+    </filter>
+
+    <filter id="textGlow" x="-30%" y="-30%" width="160%" height="160%">
+      <feGaussianBlur stdDeviation="3" result="blur"/>
+      <feFlood flood-color="#22c55e" flood-opacity="0.9" result="glowColor"/>
+      <feComposite in="glowColor" in2="blur" operator="in" result="glow"/>
+      <feMerge>
+        <feMergeNode in="glow"/>
+        <feMergeNode in="SourceGraphic"/>
+      </feMerge>
+    </filter>
+
+    <filter id="dropShadow3D" x="-20%" y="-20%" width="140%" height="140%">
+      <feDropShadow dx="6" dy="10" stdDeviation="8" flood-color="#000000" flood-opacity="0.7"/>
+    </filter>
+
+    <!-- Grid isométrico hex -->
+    <pattern id="hexGrid" width="50" height="50" patternUnits="userSpaceOnUse">
+      <path d="M25,0 L50,14.43 L50,43.3 L25,57.7 L0,43.3 L0,14.43 Z" fill="none" stroke="url(#neonGreen)" stroke-width="0.4" opacity="0.12"/>
+    </pattern>
+
+    <!-- Circuit pattern -->
+    <pattern id="circuitPattern" width="80" height="80" patternUnits="userSpaceOnUse">
+      <rect x="0" y="40" width="80" height="1" fill="url(#neonGreen)" opacity="0.08"/>
+      <rect x="40" y="0" width="1" height="80" fill="url(#neonGreen)" opacity="0.08"/>
+      <circle cx="40" cy="40" r="8" fill="none" stroke="url(#neonGreen)" stroke-width="0.5" opacity="0.15"/>
+    </pattern>
+
+    <clipPath id="textClip">
+      <rect x="0" y="0" width="1280" height="360"/>
+    </clipPath>
+  </defs>
+
+  <!-- Background base -->
+  <rect width="1280" height="360" fill="url(#bgGradient)"/>
+
+  <!-- Camadas de padrão -->
+  <g opacity="0.35">
+    <rect width="1280" height="360" fill="url(#hexGrid)"/>
+    <rect width="1280" height="360" fill="url(#circuitPattern)"/>
+  </g>
+
+  <!-- Radar sweep animado (central) -->
+  <g transform="translate(640, 180)" filter="url(#glowStrong)">
+    <path d="M0,0 L200,0 A200,200 0 0,1 200*cos(90),200*sin(90) Z" fill="url(#radarSweep)" opacity="0">
+      <animateTransform attributeName="transform" type="rotate" from="0" to="360" dur="4s" repeatCount="indefinite"/>
+    </path>
+    <circle cx="0" cy="0" r="180" fill="none" stroke="url(#neonGreen)" stroke-width="1.5" opacity="0.3" stroke-dasharray="10,8">
+      <animate attributeName="stroke-dashoffset" values="0;36" dur="2s" repeatCount="indefinite"/>
+    </circle>
+    <circle cx="0" cy="0" r="120" fill="none" stroke="url(#neonBlue)" stroke-width="1" opacity="0.2" stroke-dasharray="8,6"/>
+    <circle cx="0" cy="0" r="60" fill="none" stroke="url(#neonAmber)" stroke-width="0.5" opacity="0.15"/>
+    <!-- Centro do radar -->
+    <circle cx="0" cy="0" r="12" fill="url(#neonGreen)" opacity="0.9">
+      <animate attributeName="r" values="12;16;12" dur="1.5s" repeatCount="indefinite"/>
+      <animate attributeName="opacity" values="0.9;1;0.9" dur="1.5s" repeatCount="indefinite"/>
+    </circle>
+  </g>
+
+  <!-- Elementos 3D isométricos - Discos/Armazenamento -->
+  <g filter="url(#dropShadow3D)">
+    <!-- SSD C: (Esquerda) - Verde -->
+    <g transform="translate(120, 220)">
+      <ellipse cx="30" cy="0" rx="30" ry="8" fill="url(#neonGreen)" opacity="0.2" stroke="url(#neonGreen)" stroke-width="2"/>
+      <rect x="0" y="0" width="60" height="50" fill="url(#neonGreen)" opacity="0.15" stroke="url(#neonGreen)" stroke-width="1.5" rx="3"/>
+      <rect x="0" y="50" width="60" height="15" fill="url(#neonGreen)" opacity="0.25" stroke="url(#neonGreen)" stroke-width="1" rx="0 0 3 3"/>
+      <text x="30" y="32" font-family="'JetBrains Mono', monospace" font-weight="700" font-size="11" fill="url(#neonGreen)" text-anchor="middle">C:</text>
+      <text x="30" y="58" font-family="'JetBrains Mono', monospace" font-weight="500" font-size="9" fill="#86efac" text-anchor="middle">SSD</text>
+      <!-- Partículas de dados -->
+      <g opacity="0.7">
+        <circle cx="15" cy="20" r="2" fill="url(#neonGreen)">
+          <animate attributeName="cy" values="20;12;20" dur="2s" repeatCount="indefinite"/>
+        </circle>
+        <circle cx="45" cy="30" r="1.5" fill="url(#neonBlue)">
+          <animate attributeName="cy" values="30;22;30" dur="2.5s" repeatCount="indefinite"/>
+        </circle>
+        <circle cx="25" cy="40" r="2" fill="url(#neonAmber)">
+          <animate attributeName="cy" values="40;32;40" dur="3s" repeatCount="indefinite"/>
+        </circle>
+      </g>
+    </g>
+
+    <!-- HDD D: (Direita) - Azul -->
+    <g transform="translate(1080, 220)">
+      <ellipse cx="30" cy="0" rx="30" ry="8" fill="url(#neonBlue)" opacity="0.2" stroke="url(#neonBlue)" stroke-width="2"/>
+      <rect x="0" y="0" width="60" height="50" fill="url(#neonBlue)" opacity="0.15" stroke="url(#neonBlue)" stroke-width="1.5" rx="3"/>
+      <rect x="0" y="50" width="60" height="15" fill="url(#neonBlue)" opacity="0.25" stroke="url(#neonBlue)" stroke-width="1" rx="0 0 3 3"/>
+      <text x="30" y="32" font-family="'JetBrains Mono', monospace" font-weight="700" font-size="11" fill="url(#neonBlue)" text-anchor="middle">D:</text>
+      <text x="30" y="58" font-family="'JetBrains Mono', monospace" font-weight="500" font-size="9" fill="#93c5fd" text-anchor="middle">HDD</text>
+      <!-- Setas de migração -->
+      <g transform="translate(-50, 35)">
+        <path d="M0,0 L-30,-10" stroke="url(#accentGradient)" stroke-width="2" opacity="0.6" marker-end="url(#arrowhead)"/>
+        <path d="M0,0 L-30,10" stroke="url(#accentGradient)" stroke-width="2" opacity="0.6" marker-end="url(#arrowhead)"/>
+      </g>
+      <defs>
+        <marker id="arrowhead" markerWidth="10" markerHeight="7" refX="9" refY="3.5" orient="auto">
+          <polygon points="0 0, 10 3.5, 0 7" fill="url(#accentGradient)"/>
+        </marker>
+      </defs>
+    </g>
+
+    <!-- RAM Module (Centro) - Roxo/IA -->
+    <g transform="translate(570, 120)" filter="url(#glowStrong)">
+      <rect x="0" y="0" width="140" height="40" rx="4" fill="#1e1b4b" stroke="url(#neonBlue)" stroke-width="2" opacity="0.9"/>
+      <rect x="6" y="6" width="128" height="28" rx="2" fill="#0f0a1e" stroke="url(#neonBlue)" stroke-width="0.5" opacity="0.5"/>
+      <!-- Chips de RAM -->
+      <g font-family="'JetBrains Mono', monospace" font-weight="600" font-size="10" fill="url(#neonBlue)">
+        <text x="15" y="26">DDR5</text>
+        <text x="55" y="26">DDR5</text>
+        <text x="95" y="26">DDR5</text>
+      </g>
+      <!-- Barra de uso RAM animada -->
+      <rect x="10" y="12" width="120" height="6" rx="3" fill="#050a14" stroke="url(#neonBlue)" stroke-width="0.5"/>
+      <rect x="12" y="14" width="85" height="2" rx="1" fill="url(#neonGreen)">
+        <animate attributeName="width" values="85;60;95;85" dur="3s" repeatCount="indefinite"/>
+      </rect>
+      <text x="70" y="55" font-family="'JetBrains Mono', monospace" font-weight="600" font-size="10" fill="#a5b4fc" text-anchor="middle">RAM Auto-Pilot</text>
+    </g>
+  </g>
+
+  <!-- Traffic Light Cards (Advisor) - Miniaturas -->
+  <g transform="translate(380, 280)" filter="url(#dropShadow3D)">
+    <!-- Verde -->
+    <g transform="translate(-140, 0)">
+      <rect x="0" y="0" width="80" height="50" rx="6" fill="#14532d" stroke="url(#neonGreen)" stroke-width="2" opacity="0.9"/>
+      <circle cx="15" cy="25" r="8" fill="url(#neonGreen)" opacity="0.9">
+        <animate attributeName="r" values="8;10;8" dur="2s" repeatCount="indefinite"/>
+      </circle>
+      <text x="55" y="20" font-family="'JetBrains Mono', monospace" font-weight="700" font-size="10" fill="#86efac" text-anchor="end">VERDE</text>
+      <text x="55" y="35" font-family="'JetBrains Mono', monospace" font-weight="400" font-size="8" fill="#4ade80" text-anchor="end">Seguro</text>
+    </g>
+    <!-- Amarelo -->
+    <g transform="translate(0, 0)">
+      <rect x="0" y="0" width="80" height="50" rx="6" fill="#713f12" stroke="url(#neonAmber)" stroke-width="2" opacity="0.9"/>
+      <circle cx="40" cy="25" r="8" fill="url(#neonAmber)" opacity="0.9">
+        <animate attributeName="opacity" values="0.9;0.5;0.9" dur="1s" repeatCount="indefinite"/>
+      </circle>
+      <text x="40" y="20" font-family="'JetBrains Mono', monospace" font-weight="700" font-size="10" fill="#fde047" text-anchor="middle">AMARELO</text>
+      <text x="40" y="35" font-family="'JetBrains Mono', monospace" font-weight="400" font-size="8" fill="#fbbf24" text-anchor="middle">Atenção</text>
+    </g>
+    <!-- Vermelho -->
+    <g transform="translate(140, 0)">
+      <rect x="0" y="0" width="80" height="50" rx="6" fill="#7f1d1d" stroke="url(#neonRed)" stroke-width="2" opacity="0.9"/>
+      <circle cx="65" cy="25" r="8" fill="url(#neonRed)" opacity="0.9">
+        <animate attributeName="r" values="8;6;8" dur="0.8s" repeatCount="indefinite"/>
+      </circle>
+      <text x="25" y="20" font-family="'JetBrains Mono', monospace" font-weight="700" font-size="10" fill="#fca5a5" text-anchor="start">VERMELHO</text>
+      <text x="25" y="35" font-family="'JetBrains Mono', monospace" font-weight="400" font-size="8" fill="#f87171" text-anchor="start">Risco</text>
+    </g>
+  </g>
+
+  <!-- Partículas flutuantes globais -->
+  <g opacity="0.5">
+    <circle cx="200" cy="50" r="2.5" fill="url(#neonGreen)">
+      <animate attributeName="cy" values="50;30;50" dur="3s" repeatCount="indefinite"/>
+      <animate attributeName="opacity" values="0.3;1;0.3" dur="3s" repeatCount="indefinite"/>
+    </circle>
+    <circle cx="400" cy="40" r="1.5" fill="url(#neonBlue)">
+      <animate attributeName="cy" values="40;20;40" dur="4s" repeatCount="indefinite"/>
+      <animate attributeName="opacity" values="0.2;0.8;0.2" dur="4s" repeatCount="indefinite"/>
+    </circle>
+    <circle cx="850" cy="60" r="2" fill="url(#neonAmber)">
+      <animate attributeName="cy" values="60;40;60" dur="3.5s" repeatCount="indefinite"/>
+      <animate attributeName="opacity" values="0.3;0.9;0.3" dur="3.5s" repeatCount="indefinite"/>
+    </circle>
+    <circle cx="1100" cy="80" r="1.5" fill="url(#neonGreen)">
+      <animate attributeName="cy" values="80;60;80" dur="2.5s" repeatCount="indefinite"/>
+      <animate attributeName="opacity" values="0.2;0.7;0.2" dur="2.5s" repeatCount="indefinite"/>
+    </circle>
+    <circle cx="150" cy="320" r="1.5" fill="url(#neonBlue)">
+      <animate attributeName="cy" values="320;300;320" dur="4.5s" repeatCount="indefinite"/>
+      <animate attributeName="opacity" values="0.2;0.9;0.2" dur="4.5s" repeatCount="indefinite"/>
+    </circle>
+    <circle cx="1130" cy="300" r="2" fill="url(#neonAmber)">
+      <animate attributeName="cy" values="300;280;300" dur="3s" repeatCount="indefinite"/>
+      <animate attributeName="opacity" values="0.3;0.8;0.3" dur="3s" repeatCount="indefinite"/>
+    </circle>
+  </g>
+
+  <!-- Linhas de conexão de dados -->
+  <g stroke="url(#accentGradient)" stroke-width="1.5" opacity="0.25" filter="url(#glowSoft)">
+    <path d="M180,245 Q360,180 570,140" fill="none" stroke-dasharray="12,6">
+      <animate attributeName="stroke-dashoffset" values="0;36" dur="3s" repeatCount="indefinite"/>
+    </path>
+    <path d="M710,140 Q880,190 1050,245" fill="none" stroke-dasharray="12,6">
+      <animate attributeName="stroke-dashoffset" values="0;36" dur="3s" repeatCount="indefinite"/>
+    </path>
+  </g>
+
+  <!-- Texto Principal - AERODISK -->
+  <g transform="translate(180, 90)" filter="url(#textGlow)">
+    <text x="0" y="0" font-family="'Segoe UI', 'SF Pro Display', 'Roboto', sans-serif"
+          font-weight="900" font-size="68" letter-spacing="-1.5" fill="url(#textGradient)"
+          clip-path="url(#textClip)">
+      AERODISK
+    </text>
+  </g>
+
+  <!-- Subtítulo RADAR -->
+  <g transform="translate(180, 165)" filter="url(#glowSoft)">
+    <text x="0" y="0" font-family="'Segoe UI', 'SF Pro Display', 'Roboto', sans-serif"
+          font-weight="600" font-size="22" letter-spacing="5" fill="url(#accentGradient)"
+          clip-path="url(#textClip)">
+      RADAR
+    </text>
+  </g>
+
+  <!-- Versão badge no título -->
+  <g transform="translate(580, 95)">
+    <rect x="0" y="0" width="55" height="24" rx="12" fill="url(#neonGreen)" opacity="0.2" stroke="url(#neonGreen)" stroke-width="1.5"/>
+    <text x="27.5" y="16" font-family="'JetBrains Mono', 'Fira Code', monospace"
+          font-weight="700" font-size="10" fill="url(#neonGreen)" text-anchor="middle">v3.0</text>
+  </g>
+
+  <!-- Tagline -->
+  <g transform="translate(180, 205)" opacity="0.85">
+    <text x="0" y="0" font-family="'Segoe UI', 'SF Pro Display', 'Roboto', sans-serif"
+          font-weight="400" font-size="15" letter-spacing="0.5" fill="#94a3b8"
+          clip-path="url(#textClip)">
+      Otimizador Windows  •  RAM Trim Nativo  •  Storage Radar IA  •  Migração C:→D: Atômica  •  100% Local
+    </text>
+  </g>
+
+  <!-- Badges inline no banner -->
+  <g transform="translate(180, 245)">
+    <!-- Badge Python -->
+    <g filter="url(#glowSoft)">
+      <rect x="0" y="0" width="115" height="28" rx="14" fill="#0f172a" stroke="#22c55e" stroke-width="1" opacity="0.95"/>
+      <text x="57.5" y="19" font-family="'JetBrains Mono', 'Fira Code', monospace"
+            font-weight="600" font-size="11" fill="#22c55e" text-anchor="middle">Python 3.10+</text>
+    </g>
+    <!-- Badge FastAPI -->
+    <g transform="translate(125, 0)" filter="url(#glowSoft)">
+      <rect x="0" y="0" width="95" height="28" rx="14" fill="#0f172a" stroke="#3b82f6" stroke-width="1" opacity="0.95"/>
+      <text x="47.5" y="19" font-family="'JetBrains Mono', 'Fira Code', monospace"
+            font-weight="600" font-size="11" fill="#3b82f6" text-anchor="middle">FastAPI</text>
+    </g>
+    <!-- Badge Ollama -->
+    <g transform="translate(230, 0)" filter="url(#glowSoft)">
+      <rect x="0" y="0" width="115" height="28" rx="14" fill="#0f172a" stroke="#a855f7" stroke-width="1" opacity="0.95"/>
+      <text x="57.5" y="19" font-family="'JetBrains Mono', 'Fira Code', monospace"
+            font-weight="600" font-size="11" fill="#a855f7" text-anchor="middle">Ollama Local AI</text>
+    </g>
+    <!-- Badge Win32 -->
+    <g transform="translate(355, 0)" filter="url(#glowSoft)">
+      <rect x="0" y="0" width="95" height="28" rx="14" fill="#0f172a" stroke="#fbbf24" stroke-width="1" opacity="0.95"/>
+      <text x="47.5" y="19" font-family="'JetBrains Mono', 'Fira Code', monospace"
+            font-weight="600" font-size="11" fill="#fbbf24" text-anchor="middle">Win32 API</text>
+    </g>
+    <!-- Badge 100% Local -->
+    <g transform="translate(460, 0)" filter="url(#glowSoft)">
+      <rect x="0" y="0" width="135" height="28" rx="14" fill="url(#neonGreen)" opacity="0.15" stroke="url(#neonGreen)" stroke-width="2"/>
+      <text x="67.5" y="19" font-family="'JetBrains Mono', 'Fira Code', monospace"
+            font-weight="700" font-size="11" fill="url(#neonGreen)" text-anchor="middle">100% LOCAL ONLY</text>
+    </g>
+  </g>
+
+  <!-- Barra decorativa inferior com gradiente animado -->
+  <g transform="translate(0, 340)">
+    <rect x="0" y="0" width="1280" height="20" fill="url(#accentGradient)" opacity="0.12"/>
+    <rect x="0" y="0" width="1280" height="2" fill="url(#accentGradient)" opacity="0.5">
+      <animate attributeName="opacity" values="0.5;0.9;0.5" dur="4s" repeatCount="indefinite"/>
+    </rect>
+  </g>
+
+  <!-- Barras verticais decorativas laterais -->
+  <g opacity="0.35">
+    <rect x="30" y="50" width="3" height="240" fill="url(#neonGreen)" rx="1.5">
+      <animate attributeName="height" values="240;180;240" dur="4s" repeatCount="indefinite"/>
+    </rect>
+    <rect x="1247" y="70" width="3" height="220" fill="url(#neonBlue)" rx="1.5">
+      <animate attributeName="height" values="220;160;220" dur="3.5s" repeatCount="indefinite"/>
+    </rect>
+  </g>
+</svg>
