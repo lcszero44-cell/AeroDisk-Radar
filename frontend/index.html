@@ -1,0 +1,1078 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>AeroDisk Radar</title>
+  <link rel="stylesheet" href="/static/style.css" />
+  <script src="/static/d3.v7.min.js" onerror="this.onerror=null;this.src='https://cdn.jsdelivr.net/npm/d3@7/dist/d3.min.js';"></script>
+</head>
+<body>
+  <!-- Ambient Thermal Radar Background (Deep Graphite + Emerald & Amber) -->
+  <div class="ambient-bg" aria-hidden="true">
+    <div class="orb orb-1"></div>
+    <div class="orb orb-2"></div>
+    <div class="orb orb-3"></div>
+    <div class="grid-overlay"></div>
+  </div>
+
+  <div class="app-shell">
+    <!-- Left Navigation Sidebar -->
+    <aside class="sidebar glass-panel">
+      <div class="brand">
+        <div class="brand-logo">
+          <!-- Exclusive AeroDisk Radar Vector Logo (Concentric Emerald Rings + 3 Orbiting Amber/Gold Spheres) -->
+          <svg viewBox="0 0 48 48" fill="none" xmlns="http://www.w3.org/2000/svg">
+            <rect x="2" y="2" width="44" height="44" rx="11" fill="#111827" stroke="#4B5563" stroke-width="1.5"/>
+            <path d="M24 24L35.5 9.5A18 18 0 0 1 41.5 22Z" fill="url(#radarSweep)" opacity="0.55"/>
+            <circle cx="24" cy="24" r="17.5" stroke="#10B981" stroke-width="1.4" stroke-opacity="0.88"/>
+            <circle cx="24" cy="24" r="12" stroke="#34D399" stroke-width="1.15" stroke-opacity="0.72"/>
+            <circle cx="24" cy="24" r="6.5" stroke="#10B981" stroke-width="1" stroke-opacity="0.62"/>
+            <line x1="24" y1="6.5" x2="24" y2="41.5" stroke="#10B981" stroke-opacity="0.22" stroke-width="0.9"/>
+            <line x1="6.5" y1="24" x2="41.5" y2="24" stroke="#10B981" stroke-opacity="0.22" stroke-width="0.9"/>
+            <line x1="24" y1="24" x2="34.5" y2="10" stroke="#34D399" stroke-width="1.3" stroke-linecap="round"/>
+            <circle cx="24" cy="24" r="2.2" fill="#10B981" stroke="#A7F3D0" stroke-width="0.8"/>
+            <!-- Orbiting Sphere 1 (Large Amber - Upper Right) -->
+            <circle cx="33.5" cy="16.5" r="4.5" fill="url(#amberSphere1)" stroke="#FDE68A" stroke-width="0.8"/>
+            <ellipse cx="32.2" cy="15.1" rx="1.4" ry="0.9" fill="#FFFBEB" opacity="0.75"/>
+            <!-- Orbiting Sphere 2 (Medium Gold - Lower Left) -->
+            <circle cx="12.5" cy="33" r="3.4" fill="url(#amberSphere2)" stroke="#FEF3C7" stroke-width="0.7"/>
+            <ellipse cx="11.6" cy="31.9" rx="1.0" ry="0.7" fill="#FFFBEB" opacity="0.75"/>
+            <!-- Orbiting Sphere 3 (Small Thermal Orange - Lower Right) -->
+            <circle cx="29.8" cy="30.2" r="2.5" fill="url(#amberSphere3)" stroke="#FDE68A" stroke-width="0.6"/>
+            <defs>
+              <radialGradient id="radarSweep" cx="50%" cy="50%" r="55%">
+                <stop stop-color="#10B981" stop-opacity="0.6"/>
+                <stop offset="1" stop-color="#10B981" stop-opacity="0"/>
+              </radialGradient>
+              <radialGradient id="amberSphere1" cx="35%" cy="30%" r="70%">
+                <stop stop-color="#FDE68A"/>
+                <stop offset="0.55" stop-color="#F59E0B"/>
+                <stop offset="1" stop-color="#B45309"/>
+              </radialGradient>
+              <radialGradient id="amberSphere2" cx="35%" cy="30%" r="70%">
+                <stop stop-color="#FEF3C7"/>
+                <stop offset="0.6" stop-color="#FBBF24"/>
+                <stop offset="1" stop-color="#D97706"/>
+              </radialGradient>
+              <radialGradient id="amberSphere3" cx="35%" cy="30%" r="70%">
+                <stop stop-color="#FDE68A"/>
+                <stop offset="0.6" stop-color="#EA580C"/>
+                <stop offset="1" stop-color="#9A3412"/>
+              </radialGradient>
+            </defs>
+          </svg>
+        </div>
+        <div class="brand-text">
+          <span class="brand-title">AeroDisk</span>
+          <span class="brand-sub">STORAGE RADAR</span>
+        </div>
+      </div>
+
+      <nav class="nav-menu">
+        <button class="nav-item active" data-view="cleaner">
+          <span class="nav-icon">◎</span>
+          <div class="nav-label-group">
+            <span class="nav-label">Motor de Limpeza</span>
+            <span class="nav-hint">Dar Geral &amp; Modo Turbo</span>
+          </div>
+        </button>
+
+        <button class="nav-item" data-view="radar">
+          <span class="nav-icon">🫧</span>
+          <div class="nav-label-group">
+            <span class="nav-label">Radar de Storage</span>
+            <span class="nav-hint">Bolhas Físicas C: &amp; D:</span>
+          </div>
+        </button>
+
+        <button class="nav-item" data-view="duplicates">
+          <span class="nav-icon">♊</span>
+          <div class="nav-label-group">
+            <span class="nav-label">Duplicatas</span>
+            <span class="nav-hint">&gt; 500 MB • C: ↔ D:</span>
+          </div>
+        </button>
+
+        <button class="nav-item" data-view="health">
+          <span class="nav-icon">🩺</span>
+          <div class="nav-label-group">
+            <span class="nav-label">Saúde do Notebook</span>
+            <span class="nav-hint">Temp, SMART, TRIM &amp; Sistema</span>
+          </div>
+        </button>
+
+        <button class="nav-item" data-view="startup">
+          <span class="nav-icon">🚀</span>
+          <div class="nav-label-group">
+            <span class="nav-label">Inicialização</span>
+            <span class="nav-hint">Startup HKCU &amp; HKLM</span>
+          </div>
+        </button>
+
+        <button class="nav-item" data-view="whitelist">
+          <span class="nav-icon">🛡️</span>
+          <div class="nav-label-group">
+            <span class="nav-label">Escudo de Processos</span>
+            <span class="nav-hint">Ollama, Docker &amp; Vercel</span>
+          </div>
+        </button>
+      </nav>
+
+      <!-- Live Compact Shield & Local AI Status -->
+      <div class="sidebar-footer">
+        <div class="shield-mini-card">
+          <div class="shield-mini-header">
+            <span class="pulse-dot green"></span>
+            <span>Blindagem IA &amp; Dev Ativa</span>
+          </div>
+          <p class="shield-mini-desc">Ollama, Llama, Docker/WSL, Next.js/Vercel, .ollama, HuggingFace e D:\jogos ps4 protegidos.</p>
+        </div>
+
+        <div class="ollama-badge" id="ollama-badge" title="Status do serviço local Ollama (keep_alive: 2m)">
+          <span class="pulse-dot indigo" id="ollama-dot"></span>
+          <span id="ollama-badge-text">Verificando Ollama local...</span>
+        </div>
+
+        <div class="admin-badge" id="admin-badge">
+          <span class="pulse-dot cyan"></span>
+          <span id="admin-badge-text">Verificando privilégios...</span>
+        </div>
+      </div>
+    </aside>
+
+    <!-- Main Workspace -->
+    <main class="main-content">
+      <!-- ================= VIEW 1: CLEANER & TURBO ================= -->
+      <section class="view active" id="view-cleaner">
+        <header class="view-header">
+          <div>
+            <h1>Central de Performance &amp; Blindagem IA Local</h1>
+            <p class="subtitle">Telemetria ao vivo, liberação de RAM em espera via API nativa Windows e proteção absoluta para Ollama, Docker e projetos Next.js/Vercel.</p>
+          </div>
+          <div class="header-actions">
+            <button class="btn-ai-neon" id="btn-diagnose-bottleneck">
+              <span>🩺</span> Diagnosticar Lentidão
+            </button>
+            <button class="btn-glass" id="btn-open-whitelist-quick">
+              <span>🛡️</span> Escudo de Processos
+            </button>
+            <div class="uptime-pill" id="uptime-pill">Uptime: --</div>
+          </div>
+        </header>
+
+        <!-- Real-Time Telemetry Cards -->
+        <div class="telemetry-grid">
+          <div class="metric-card glass-panel">
+            <div class="metric-ring-wrap">
+              <svg class="metric-ring" viewBox="0 0 80 80">
+                <circle class="ring-bg" cx="40" cy="40" r="33"/>
+                <circle class="ring-fill cyan" id="ring-cpu" cx="40" cy="40" r="33" stroke-dasharray="207.35" stroke-dashoffset="207.35"/>
+              </svg>
+              <span class="ring-value" id="val-cpu">0%</span>
+            </div>
+            <div class="metric-info">
+              <span class="metric-title">Processador (CPU)</span>
+              <span class="metric-detail" id="sub-cpu">-- núcleos • -- GHz</span>
+              <span class="metric-meta" id="meta-procs">-- processos ativos</span>
+            </div>
+          </div>
+
+          <div class="metric-card glass-panel">
+            <div class="metric-ring-wrap">
+              <svg class="metric-ring" viewBox="0 0 80 80">
+                <circle class="ring-bg" cx="40" cy="40" r="33"/>
+                <circle class="ring-fill indigo" id="ring-ram" cx="40" cy="40" r="33" stroke-dasharray="207.35" stroke-dashoffset="207.35"/>
+              </svg>
+              <span class="ring-value" id="val-ram">0%</span>
+            </div>
+            <div class="metric-info">
+              <span class="metric-title">Memória RAM</span>
+              <span class="metric-detail" id="sub-ram">-- / -- GB</span>
+              <span class="metric-meta" id="meta-ram-free">-- GB disponíveis</span>
+            </div>
+          </div>
+
+          <div class="metric-card disk-card glass-panel" id="card-disk-c" title="Clique para abrir o Radar no Disco C:">
+            <div class="disk-header">
+              <span class="disk-tag cyan">DISCO C:</span>
+              <span class="disk-pct" id="val-disk-c">--%</span>
+            </div>
+            <div class="progress-track">
+              <div class="progress-bar cyan" id="bar-disk-c" style="width: 0%"></div>
+            </div>
+            <div class="disk-stats">
+              <span id="sub-disk-c">Usado: -- GB</span>
+              <span id="free-disk-c" class="text-emerald">Livre: -- GB</span>
+            </div>
+          </div>
+
+          <div class="metric-card disk-card glass-panel" id="card-disk-d" title="Clique para abrir o Radar no Disco D:">
+            <div class="disk-header">
+              <span class="disk-tag emerald">DISCO D:</span>
+              <span class="disk-pct" id="val-disk-d">--%</span>
+            </div>
+            <div class="progress-track">
+              <div class="progress-bar emerald" id="bar-disk-d" style="width: 0%"></div>
+            </div>
+            <div class="disk-stats">
+              <span id="sub-disk-d">Usado: -- GB</span>
+              <span id="free-disk-d" class="text-emerald">Livre: -- GB</span>
+            </div>
+          </div>
+        </div>
+
+        <!-- Hero Action + Turbo Mode Grid -->
+        <div class="cleaner-grid">
+          <div class="hero-card glass-panel">
+            <div class="hero-top-badge" id="download-guard-banner">
+              <span class="pulse-dot emerald"></span>
+              <span id="download-guard-text">Escudo Permanente: Ollama/Llama, Docker/WSL, Next.js/Vercel, VS Code e Downloads blindados.</span>
+            </div>
+
+            <div class="hero-cta-wrap">
+              <button class="btn-dar-geral" id="btn-dar-geral">
+                <span class="btn-glow-ring"></span>
+                <span class="btn-content">
+                  <span class="btn-bolt" id="btn-dar-geral-icon">◎</span>
+                  <span class="btn-text-stack">
+                    <span class="btn-main-label" id="btn-dar-geral-main-label">DAR GERAL NO PC</span>
+                    <span class="btn-sub-label" id="btn-dar-geral-sub-label">Limpeza inteligente 1-clique • Processos Ociosos + RAM Standby + Lixo Seguro</span>
+                  </span>
+                </span>
+              </button>
+            </div>
+
+            <div class="clean-options">
+              <label class="opt-pill dry-run-pill" title="Mostra exatamente quais arquivos, pastas e processos seriam afetados sem alterar nada no disco">
+                <input type="checkbox" id="opt-dry-run" />
+                <span class="opt-box"></span>
+                <span>🧪 Modo Simular (Dry-Run)</span>
+              </label>
+              <label class="opt-pill">
+                <input type="checkbox" id="opt-procs" checked />
+                <span class="opt-box"></span>
+                <span>Processos Ociosos</span>
+              </label>
+              <label class="opt-pill">
+                <input type="checkbox" id="opt-ram" checked />
+                <span class="opt-box"></span>
+                <span>EmptyWorkingSet (RAM Standby)</span>
+              </label>
+              <label class="opt-pill">
+                <input type="checkbox" id="opt-junk" checked />
+                <span class="opt-box"></span>
+                <span>Temp + Miniaturas + Logs Antigos + Lixeira</span>
+              </label>
+              <label class="opt-pill">
+                <input type="checkbox" id="opt-dev-caches" checked />
+                <span class="opt-box"></span>
+                <span>Caches Órfãos Dev (pip / npm / Docker morto)</span>
+              </label>
+              <label class="opt-pill">
+                <input type="checkbox" id="opt-turbo" checked />
+                <span class="opt-box"></span>
+                <span>Ativar Modo Turbo</span>
+              </label>
+            </div>
+
+            <div class="clean-progress hidden" id="clean-progress">
+              <div class="spinner-cyber"></div>
+              <div class="progress-text-col">
+                <span class="progress-stage" id="progress-stage">Iniciando protocolo de otimização...</span>
+                <div class="progress-track thin">
+                  <div class="progress-bar cyan animated-stripe" id="clean-progress-bar" style="width: 15%"></div>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <div class="turbo-card glass-panel" id="turbo-card">
+            <div class="turbo-header">
+              <div>
+                <div class="turbo-title-row">
+                  <span class="turbo-icon">🚀</span>
+                  <h2>Modo Turbo</h2>
+                </div>
+                <p class="turbo-desc">Ajusta energia para Alto Desempenho e pausa WSearch/SysMain para máxima velocidade em IA local e builds Next.js.</p>
+              </div>
+              <label class="switch-neon" title="Ativar / Desativar Modo Turbo">
+                <input type="checkbox" id="toggle-turbo" />
+                <span class="slider"></span>
+              </label>
+            </div>
+
+            <div class="turbo-status-list">
+              <div class="status-row">
+                <span class="status-key">Plano de Energia</span>
+                <span class="status-val" id="turbo-power-plan">--</span>
+              </div>
+              <div class="status-row">
+                <span class="status-key">Windows Search (WSearch)</span>
+                <span class="status-pill" id="turbo-svc-wsearch">--</span>
+              </div>
+              <div class="status-row">
+                <span class="status-key">Superfetch (SysMain)</span>
+                <span class="status-pill" id="turbo-svc-sysmain">--</span>
+              </div>
+            </div>
+
+            <!-- RAM Auto-Pilot Watchdog (> 85% + Cooldown 5 min) -->
+            <div class="autopilot-box" id="autopilot-box">
+              <div class="autopilot-header">
+                <div>
+                  <span class="autopilot-title">🤖 Auto-Limpeza RAM (&gt; 85%)</span>
+                  <span class="autopilot-sub" id="autopilot-sub">Watchdog 10s • Cooldown 5 min • Janela em foco e IA/Dev protegidos</span>
+                </div>
+                <label class="switch-neon small" title="Ativar Piloto Automático de Memória RAM">
+                  <input type="checkbox" id="toggle-ram-autopilot" />
+                  <span class="slider emerald"></span>
+                </label>
+              </div>
+              <div class="autopilot-log hidden" id="autopilot-log"></div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Before & After Persistent Metrics Card + Weekly Green Auto-Clean Schedule -->
+        <div class="before-after-card glass-panel" id="before-after-card">
+          <div class="ba-header">
+            <div class="ba-title-wrap">
+              <span class="ba-icon">📊</span>
+              <div>
+                <h3>Antes e Depois — Evolução Real do Notebook</h3>
+                <span class="report-meta" id="ba-baseline-meta">Linha de base salva automaticamente • Comparação contínua</span>
+              </div>
+            </div>
+            <div class="ba-header-controls">
+              <label class="ba-schedule-pill" title="Agenda limpeza semanal automática (domingos 10h) apenas de itens Verdes seguros no Agendador de Tarefas do Windows">
+                <span>📅 Limpeza Semanal Auto (Só Verdes)</span>
+                <label class="switch-neon small">
+                  <input type="checkbox" id="toggle-weekly-schedule" />
+                  <span class="slider emerald"></span>
+                </label>
+              </label>
+              <button class="btn-glass compact" id="btn-reset-baseline" title="Redefinir linha de base para o estado atual">🎯 Nova Base</button>
+            </div>
+          </div>
+
+          <div class="ba-grid">
+            <div class="ba-metric">
+              <span class="ba-label">SSD C: Livre</span>
+              <div class="ba-values">
+                <span class="ba-before" id="ba-ssd-before">-- GB</span>
+                <span class="ba-arrow">→</span>
+                <strong class="ba-now" id="ba-ssd-now">-- GB</strong>
+              </div>
+              <span class="ba-delta" id="ba-ssd-delta">0.00 GB</span>
+            </div>
+            <div class="ba-metric">
+              <span class="ba-label">RAM Disponível</span>
+              <div class="ba-values">
+                <span class="ba-before" id="ba-ram-before">-- GB</span>
+                <span class="ba-arrow">→</span>
+                <strong class="ba-now" id="ba-ram-now">-- GB</strong>
+              </div>
+              <span class="ba-delta" id="ba-ram-delta">0.00 GB</span>
+            </div>
+            <div class="ba-metric">
+              <span class="ba-label">Último Boot do Windows</span>
+              <div class="ba-values">
+                <strong class="ba-now mono-sm" id="ba-boot-time">--</strong>
+              </div>
+              <span class="ba-delta neutral" id="ba-boot-uptime">Win32_OperatingSystem</span>
+            </div>
+            <div class="ba-metric">
+              <span class="ba-label">Apps na Inicialização</span>
+              <div class="ba-values">
+                <span class="ba-before" id="ba-startup-before">--</span>
+                <span class="ba-arrow">→</span>
+                <strong class="ba-now" id="ba-startup-now">--</strong>
+              </div>
+              <span class="ba-delta" id="ba-startup-delta">0 apps</span>
+            </div>
+          </div>
+        </div>
+
+        <!-- Raio-X de Lentidão (Bottleneck AI Diagnostics Card) -->
+        <div class="bottleneck-card glass-panel hidden" id="bottleneck-card">
+          <div class="report-header">
+            <div class="report-title-wrap">
+              <span class="xray-icon">🩺</span>
+              <div>
+                <div class="xray-title-row">
+                  <h3>Raio-X de Lentidão — Diagnóstico de Gargalo</h3>
+                  <span class="sev-pill" id="xray-severity">--</span>
+                  <span class="ai-source-pill" id="xray-source">IA Local</span>
+                </div>
+                <span class="report-meta" id="xray-meta">Analisando Top 10 processos (CPU, RAM e Disco I/O)...</span>
+              </div>
+            </div>
+            <button class="btn-icon-close" id="btn-close-xray" title="Fechar diagnóstico">✕</button>
+          </div>
+
+          <div class="xray-loading hidden" id="xray-loading">
+            <div class="spinner-cyber"></div>
+            <span>Capturando telemetria de CPU, RAM e Disco I/O e consultando IA local (keep_alive: 2m)...</span>
+          </div>
+
+          <div class="xray-body" id="xray-body">
+            <div class="xray-summary-row">
+              <div class="xray-summary-box">
+                <label>Causa Raiz Identificada</label>
+                <p id="xray-root-cause">--</p>
+                <span class="xray-rec" id="xray-recommendation">--</span>
+              </div>
+              <div class="xray-action-box">
+                <button class="btn-relief-action" id="btn-relieve-bottleneck">
+                  🎯 Aliviar Gargalo Agora
+                </button>
+                <span class="xray-action-hint">Nunca fecha processos protegidos de IA, Docker, Dev ou janelas ativas.</span>
+              </div>
+            </div>
+
+            <div class="xray-table-wrap">
+              <table class="proc-table">
+                <thead>
+                  <tr>
+                    <th>Processo (Top 10)</th>
+                    <th>CPU %</th>
+                    <th>RAM</th>
+                    <th>Disco I/O</th>
+                    <th>Escudo</th>
+                  </tr>
+                </thead>
+                <tbody id="xray-procs-tbody"></tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+
+        <!-- Animated Post-Clean Report Card -->
+        <div class="report-card glass-panel hidden" id="post-clean-report">
+          <div class="dryrun-banner hidden" id="report-dryrun-banner">
+            🧪 <strong>MODO SIMULAÇÃO (DRY-RUN)</strong> — Nenhum arquivo foi apagado e nenhum processo foi encerrado. Abaixo está o impacto exato previsto.
+          </div>
+          <div class="report-header">
+            <div class="report-title-wrap">
+              <span class="report-check" id="report-check-icon">✓</span>
+              <div>
+                <h3 id="report-title">Relatório Pós-Limpeza — Otimização Concluída</h3>
+                <span class="report-meta" id="report-timestamp">Executado em --s • Servidores locais, IA e projetos 100% preservados</span>
+              </div>
+            </div>
+            <button class="btn-icon-close" id="btn-close-report" title="Fechar relatório">✕</button>
+          </div>
+
+          <div class="restore-point-strip hidden" id="report-restore-point"></div>
+
+          <div class="report-kpis">
+            <div class="kpi-box cyan">
+              <span class="kpi-label">Processos Encerrados</span>
+              <span class="kpi-value" id="kpi-procs">0</span>
+              <span class="kpi-sub" id="kpi-procs-sub">Janelas ativas e IA preservados</span>
+            </div>
+            <div class="kpi-box indigo">
+              <span class="kpi-label">RAM Liberada (GB)</span>
+              <span class="kpi-value" id="kpi-ram">0.00 GB</span>
+              <span class="kpi-sub" id="kpi-ram-sub">RAM: --% → --%</span>
+            </div>
+            <div class="kpi-box emerald">
+              <span class="kpi-label">Espaço Limpo (GB)</span>
+              <span class="kpi-value" id="kpi-junk">0.00 GB</span>
+              <span class="kpi-sub" id="kpi-junk-sub">0 arquivos + Lixeira limpa</span>
+            </div>
+          </div>
+
+          <div class="report-details-grid">
+            <div class="detail-col">
+              <h4>Detalhamento da Limpeza Segura</h4>
+              <ul class="detail-list" id="report-junk-list"></ul>
+            </div>
+            <div class="detail-col">
+              <h4>Processos Ociosos Encerrados</h4>
+              <ul class="detail-list" id="report-procs-list"></ul>
+            </div>
+          </div>
+        </div>
+
+        <!-- ================= SMART RECOMMENDATIONS FEED (TRAFFIC LIGHT) ================= -->
+        <div class="advisor-section glass-panel" id="advisor-section">
+          <div class="advisor-header">
+            <div>
+              <div class="advisor-title-row">
+                <h2>✨ Recomendações Inteligentes (Feed de Limpeza)</h2>
+                <span class="ai-source-pill" id="advisor-ai-badge">Semáforo IA</span>
+              </div>
+              <p class="subtitle">Ordenado por maior espaço recuperável (GB). Verdes limpam com 1 clique; Vermelhos dão controle total ao usuário (apenas arquivos críticos do Windows permanecem bloqueados).</p>
+            </div>
+            <div class="advisor-header-actions">
+              <button class="btn-glass" id="btn-undo-last-delete" title="Abrir Lixeira do Windows ou desfazer última movimentação com Junction">
+                ↩️ Abrir Lixeira / Desfazer Movimentação
+              </button>
+              <button class="btn-glass" id="btn-scan-advisor">🔍 Varrer Dicas (C: &amp; D:)</button>
+              <button class="btn-clean-green-all hidden" id="btn-clean-all-green">
+                ✨ Limpar Todos os Verdes (1 Clique)
+              </button>
+            </div>
+          </div>
+
+          <div class="advisor-controls">
+            <div class="advisor-filter-pills">
+              <button class="adv-filter active" data-adv-filter="all">Todos (<span id="adv-cnt-all">0</span>)</button>
+              <button class="adv-filter green" data-adv-filter="green">🟢 Seguros (<span id="adv-cnt-green">0</span>)</button>
+              <button class="adv-filter yellow" data-adv-filter="yellow">🟡 Atenção +60d (<span id="adv-cnt-yellow">0</span>)</button>
+              <button class="adv-filter red" data-adv-filter="red">🔴 Críticos (<span id="adv-cnt-red">0</span>)</button>
+            </div>
+            <div class="advisor-reclaim-pill" id="advisor-reclaim-pill">
+              Recuperável Seguro: <strong>0.00 GB</strong>
+            </div>
+          </div>
+
+          <div class="advisor-progress hidden" id="advisor-progress">
+            <div class="spinner-cyber"></div>
+            <span id="advisor-progress-text">Varrendo C: e D: em busca de duplicatas, instaladores antigos e pastas esquecidas...</span>
+          </div>
+
+          <div class="advisor-feed-list" id="advisor-feed-list">
+            <div class="advisor-empty">
+              <span>🚦</span>
+              <p>Clique em <strong>"🔍 Varrer Dicas (C: &amp; D:)"</strong> para gerar o Feed de Recomendações e ativar o <strong>Assistente Passo a Passo</strong>.</p>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ================= VIEW 2: STORAGE RADAR (D3 PHYSICS BUBBLES) ================= -->
+      <section class="view" id="view-radar">
+        <header class="radar-toolbar glass-panel">
+          <div class="radar-nav-left">
+            <button class="btn-glass compact" id="btn-radar-back" disabled>⬅ Voltar</button>
+            <div class="breadcrumbs" id="radar-breadcrumbs">
+              <span class="crumb active">🖥️ Discos Locais</span>
+            </div>
+          </div>
+
+          <div class="radar-filters">
+            <button class="filter-pill active" data-filter="all">🌐 Todos</button>
+            <div class="filter-group">
+              <button class="filter-pill amber" data-filter="forgotten">⏳ Esquecidos</button>
+              <select id="forgotten-days-select" class="days-select" title="Tempo sem uso">
+                <option value="30">+30d</option>
+                <option value="60">+60d</option>
+                <option value="90">+90d</option>
+              </select>
+            </div>
+            <button class="filter-pill magenta" data-filter="giants">📦 Gigantes (&gt; 1 GB)</button>
+            <button class="filter-pill emerald" data-filter="dev">🛡️ Projetos Protegidos</button>
+            <button class="filter-pill indigo" data-filter="ai_games">🤖 Modelos IA / Jogos</button>
+            <button class="btn-glass compact" id="btn-radar-undo" title="Desfazer última exclusão / Abrir Lixeira">↩️ Lixeira</button>
+            <button class="btn-glass compact" id="btn-radar-rescan" title="Re-escanear pasta atual">🔄</button>
+          </div>
+        </header>
+
+        <!-- Physics Bubble Stage + Side Inspector -->
+        <div class="radar-workspace">
+          <div class="radar-stage glass-panel" id="radar-stage">
+            <svg id="radar-svg"></svg>
+
+            <!-- Live Scan Progress HUD -->
+            <div class="scan-hud hidden" id="scan-hud">
+              <div class="scan-hud-card glass-panel">
+                <div class="radar-sweep-anim"></div>
+                <h3>Varrendo Armazenamento em Alta Velocidade...</h3>
+                <p class="scan-path" id="scan-current-path">C:\</p>
+                <div class="scan-stats-row">
+                  <span><strong id="scan-files-count">0</strong> arquivos</span>
+                  <span>•</span>
+                  <span><strong id="scan-gb-count">0.00 GB</strong> mapeados</span>
+                  <span>•</span>
+                  <span id="scan-elapsed">0.0s</span>
+                </div>
+              </div>
+            </div>
+
+            <!-- Empty Filter State -->
+            <div class="radar-empty hidden" id="radar-empty">
+              <span class="empty-icon">🫧</span>
+              <h3 id="radar-empty-title">Nenhum item encontrado neste filtro</h3>
+              <p id="radar-empty-desc">Tente selecionar outro filtro ou explorar outra pasta.</p>
+              <button class="btn-glass" id="btn-reset-filter">Mostrar Todos os Itens</button>
+            </div>
+
+            <!-- Floating Hover Tooltip -->
+            <div class="bubble-tooltip hidden" id="bubble-tooltip"></div>
+
+            <!-- Bottom Legend Bar -->
+            <div class="radar-legend">
+              <span class="legend-item"><i class="dot cyan"></i>Pastas / Disco</span>
+              <span class="legend-item"><i class="dot emerald"></i>🛡️ Projeto Protegido</span>
+              <span class="legend-item"><i class="dot indigo"></i>🤖 Modelos IA / Jogos</span>
+              <span class="legend-item"><i class="dot amber"></i>⏳ Esquecido (+30d)</span>
+              <span class="legend-item"><i class="dot magenta"></i>📦 Instaladores / Mídia</span>
+              <span class="legend-tip">Arraste bolhas • Clique: detalhes/ações • Duplo-clique: abrir pasta</span>
+            </div>
+          </div>
+
+          <!-- Slide-in Side Inspector Drawer -->
+          <aside class="inspector-drawer glass-panel closed" id="inspector-drawer">
+            <div class="inspector-header">
+              <div class="inspector-title-row">
+                <span class="inspector-icon" id="insp-icon">📁</span>
+                <div>
+                  <h3 id="insp-name">Selecione uma bolha</h3>
+                  <span class="inspector-cat" id="insp-category">--</span>
+                </div>
+              </div>
+              <button class="btn-icon-close" id="btn-close-inspector" title="Fechar painel">✕</button>
+            </div>
+
+            <div class="inspector-badges" id="insp-badges"></div>
+
+            <div class="inspector-body">
+              <div class="insp-field">
+                <label>Caminho Completo</label>
+                <div class="path-box">
+                  <code id="insp-path">--</code>
+                  <button class="btn-copy" id="btn-copy-path" title="Copiar caminho">📋</button>
+                </div>
+              </div>
+
+              <div class="insp-metrics-grid">
+                <div class="insp-metric">
+                  <label>Tamanho Exato</label>
+                  <strong id="insp-size-gb">-- GB</strong>
+                  <span id="insp-size-mb">-- MB</span>
+                </div>
+                <div class="insp-metric">
+                  <label>Arquivos</label>
+                  <strong id="insp-files">--</strong>
+                  <span id="insp-type">--</span>
+                </div>
+                <div class="insp-metric full">
+                  <label>Último Acesso / Modificação</label>
+                  <strong id="insp-last-access">--</strong>
+                  <span id="insp-days-ago">--</span>
+                </div>
+              </div>
+
+              <!-- AI Audit Verdict Card (Ollama keep_alive: 2m / Heuristic Fallback) -->
+              <div class="ai-verdict-card hidden" id="insp-ai-card">
+                <div class="ai-verdict-header">
+                  <span class="ai-risk-pill" id="insp-ai-risk">--</span>
+                  <span class="ai-engine-tag" id="insp-ai-engine">Ollama (2m)</span>
+                </div>
+                <div class="ai-verdict-row">
+                  <label>O que é</label>
+                  <p id="insp-ai-what">--</p>
+                </div>
+                <div class="ai-verdict-row">
+                  <label>Impacto estimado ao apagar</label>
+                  <p id="insp-ai-impact">--</p>
+                </div>
+                <div class="ai-ext-chips" id="insp-ai-exts"></div>
+              </div>
+
+              <!-- Red Visual Alert for Dev Projects (User Total Control) -->
+              <div class="red-control-warning hidden" id="insp-dev-warning">
+                <strong>🔴 Alerta Crítico — Projeto de Desenvolvimento</strong>
+                <p id="insp-dev-markers-text">Diretório de código-fonte/projeto detectado.</p>
+              </div>
+
+              <!-- Red Visual Alert for AI Models / Games (User Total Control) -->
+              <div class="red-control-warning hidden" id="insp-ai-games-warning">
+                <strong>🔴 Alerta Crítico — Modelos IA / Jogos</strong>
+                <p id="insp-ai-games-text">Biblioteca de modelos locais ou jogos.</p>
+              </div>
+
+              <!-- Critical Windows OS Hard Lock Callout -->
+              <div class="system-warning hidden" id="insp-sys-warning">
+                <strong>🔒 Bloqueado por Segurança do Windows</strong>
+                <p>Diretório crítico do sistema operacional (C:\Windows / System32). Proteção fixa do SO ativa.</p>
+              </div>
+              <!-- Smart Move Advisor (SSD C: -> HD D:) -->
+              <div class="insp-move-box hidden" id="insp-move-box">
+                <div class="insp-move-header">
+                  <span class="traffic-badge" id="insp-move-badge">🟢 Mover p/ HD D:</span>
+                </div>
+                <p class="insp-move-reason" id="insp-move-reason">--</p>
+                <button class="btn-action" id="btn-insp-move-d">📦 Mover com Segurança para HD D:</button>
+                <button class="btn-force-move-link hidden" id="btn-insp-force-move">Forçar movimentação mesmo assim</button>
+              </div>
+            </div>
+
+            <div class="inspector-actions">
+              <button class="btn-action ai-audit" id="btn-insp-ai-analyze">
+                <span>🧠</span> Explicar e Avaliar Risco com IA
+              </button>
+              <button class="btn-action primary hidden" id="btn-insp-explore">
+                <span>🔍</span> Explorar Pasta (Explodir Bolhas)
+              </button>
+              <button class="btn-action secondary" id="btn-insp-explorer">
+                <span>🗂️</span> Abrir no Explorer
+              </button>
+
+              <div class="delete-zone" id="delete-zone">
+                <button class="btn-action danger" id="btn-insp-delete">
+                  <span>🗑️</span> Excluir Permanentemente (100% Automático)
+                </button>
+                <div class="confirm-delete-bar hidden" id="confirm-delete-bar">
+                  <button class="btn-confirm-yes" id="btn-confirm-delete-yes">
+                    ⚠️ Confirmar Exclusão Definitiva (1 Clique)
+                  </button>
+                  <button class="btn-confirm-cancel" id="btn-confirm-delete-cancel" title="Cancelar">✕</button>
+                </div>
+              </div>
+            </div>
+          </aside>
+        </div>
+      </section>
+
+      <!-- ================= VIEW 4: DUPLICATAS GIGANTES (> 500 MB) ================= -->
+      <section class="view" id="view-duplicates">
+        <header class="view-header">
+          <div>
+            <h1>♊ Scanner de Duplicatas Gigantes (C: ↔ D:)</h1>
+            <p class="subtitle">Fingerprint ultrarrápido via <code>hashlib.blake2b</code> (64 KB iniciais + 64 KB finais + tamanho exato), priorizando liberar espaço no SSD C:.</p>
+          </div>
+          <div class="header-actions">
+            <select id="dup-min-mb" class="days-select dup-select" title="Tamanho mínimo">
+              <option value="500" selected>Acima de 500 MB</option>
+              <option value="1024">Acima de 1 GB</option>
+              <option value="2048">Acima de 2 GB</option>
+              <option value="200">Acima de 200 MB</option>
+            </select>
+            <button class="btn-primary-neon" id="btn-start-dup-scan">🔍 Escanear C: e D:</button>
+          </div>
+        </header>
+
+        <!-- KPI Summary -->
+        <div class="dup-kpi-grid">
+          <div class="kpi-box cyan glass-panel">
+            <span class="kpi-label">Grupos Duplicados</span>
+            <span class="kpi-value" id="dup-kpi-groups">0</span>
+            <span class="kpi-sub" id="dup-kpi-checked">Pronto para escanear C: e D:</span>
+          </div>
+          <div class="kpi-box magenta glass-panel">
+            <span class="kpi-label">Espaço Desperdiçado Total</span>
+            <span class="kpi-value" id="dup-kpi-wasted">0.00 GB</span>
+            <span class="kpi-sub">Somando todas as cópias redundantes</span>
+          </div>
+          <div class="kpi-box emerald glass-panel">
+            <span class="kpi-label">Recuperável no SSD C:</span>
+            <span class="kpi-value" id="dup-kpi-ssdc">0.00 GB</span>
+            <button class="btn-clean-ssdc hidden" id="btn-clean-ssdc-all">🧹 Apagar Cópias Sugeridas no SSD C:</button>
+          </div>
+        </div>
+
+        <!-- Live Progress Strip -->
+        <div class="dup-progress glass-panel hidden" id="dup-progress">
+          <div class="spinner-cyber"></div>
+          <div class="progress-text-col">
+            <span class="progress-stage" id="dup-progress-phase">Mapeando arquivos gigantes...</span>
+            <span class="dup-progress-path" id="dup-progress-path">C:\</span>
+          </div>
+          <div class="dup-progress-stats" id="dup-progress-stats">0 arquivos • 0 hashes</div>
+        </div>
+
+        <!-- Duplicate Groups Container -->
+        <div class="dup-groups-list" id="dup-groups-list">
+          <div class="dup-empty-state glass-panel">
+            <span class="empty-icon">♊</span>
+            <h3>Encontre duplicatas gigantes entre o Disco C: e o Disco D:</h3>
+            <p>O algoritmo compara apenas arquivos acima de 500 MB com tamanho idêntico e faz hash BLAKE2b nos primeiros e últimos 64 KB — levando poucos segundos.</p>
+          </div>
+        </div>
+      </section>
+
+      <!-- ================= VIEW 6: SAÚDE DO NOTEBOOK & LIMPEZA AVANÇADA ================= -->
+      <section class="view" id="view-health">
+        <header class="view-header">
+          <div>
+            <h1>🩺 Saúde do Notebook &amp; Limpeza Avançada de Sistema</h1>
+            <p class="subtitle">Monitoramento de temperatura/throttling de CPU, status SMART dos discos, TRIM seguro no SSD (sem desfragmentação), migração nativa WSL/Docker e limpezas profundas opcionais.</p>
+          </div>
+          <div class="header-actions">
+            <button class="btn-glass" id="btn-refresh-health">🔄 Atualizar Sensores &amp; Caches</button>
+          </div>
+        </header>
+
+        <!-- SSD C: Low Free Space Critical Red Alert (< 15%) -->
+        <div class="ssd-critical-banner hidden" id="health-ssd-alert">
+          <span class="ssd-alert-icon">🚨</span>
+          <div class="ssd-alert-text" id="health-ssd-alert-text">ALERTA CRÍTICO: SSD C: abaixo de 15% de espaço livre!</div>
+        </div>
+
+        <!-- Hardware Health 2-Column Grid -->
+        <div class="health-grid">
+          <!-- CPU & Energy Card -->
+          <div class="health-card glass-panel">
+            <div class="health-card-header">
+              <h3>🌡️ CPU &amp; Energia</h3>
+              <span class="sev-pill normal" id="health-throttle-pill">Verificando...</span>
+            </div>
+            <div class="health-kpi-row">
+              <div class="health-kpi">
+                <label>Temperatura CPU</label>
+                <strong id="health-cpu-temp">-- °C</strong>
+                <span id="health-cpu-temp-src">Sensor WMI</span>
+              </div>
+              <div class="health-kpi">
+                <label>Frequência (Atual / Base)</label>
+                <strong id="health-cpu-freq">-- / -- GHz</strong>
+                <span id="health-cpu-load">Carga: --%</span>
+              </div>
+              <div class="health-kpi full">
+                <label>Plano de Energia Ativo</label>
+                <strong id="health-power-plan">--</strong>
+                <span id="health-throttle-reason">Analisando thermal throttling...</span>
+              </div>
+            </div>
+          </div>
+
+          <!-- Disk Health (SMART & SSD TRIM) Card -->
+          <div class="health-card glass-panel">
+            <div class="health-card-header">
+              <h3>💾 Saúde dos Discos (SMART &amp; SSD)</h3>
+              <button class="btn-trim-ssd" id="btn-run-ssd-trim" title="Executa Optimize-Volume -DriveLetter C -ReTrim -Verbose (NUNCA desfragmenta SSD)">
+                ⚡ Otimizar SSD (TRIM)
+              </button>
+            </div>
+            <div class="health-ssd-summary" id="health-ssd-summary">SSD C: carregando...</div>
+            <div class="health-smart-list" id="health-smart-list"></div>
+            <p class="health-note">🔒 Proteção de Hardware: o AeroDisk executa exclusivamente <code>Optimize-Volume -ReTrim</code> no SSD e bloqueia movimentação do <code>pagefile.sys</code>.</p>
+          </div>
+        </div>
+
+        <!-- Native WSL / Docker Migration Card -->
+        <div class="health-card glass-panel" id="health-wsl-card">
+          <div class="health-card-header">
+            <div>
+              <h3>🐳 Migração Nativa WSL / Docker para HD D:\WSL_Storage</h3>
+              <p class="col-hint" style="margin:2px 0 0;">Nunca movemos arquivos <code>.vhdx</code> manualmente. Usamos o comando nativo <code>wsl --shutdown</code> + <code>wsl --manage &lt;distro&gt; --move D:\WSL_Storage</code>.</p>
+            </div>
+          </div>
+          <div class="wsl-distro-list" id="health-wsl-list">
+            <span class="report-meta">Verificando distribuições WSL instaladas...</span>
+          </div>
+        </div>
+
+        <!-- Advanced Safe System Cleanup Card -->
+        <div class="health-card glass-panel">
+          <div class="health-card-header">
+            <div>
+              <h3>🧹 Limpeza Avançada de Sistema (Opcional com Tamanho Prévio)</h3>
+              <p class="col-hint" style="margin:2px 0 0;">Veja exatamente quantos GB/MB cada módulo libera antes de marcar. Cria Ponto de Restauração automático antes da execução real.</p>
+            </div>
+            <div class="adv-sys-actions">
+              <button class="btn-glass" id="btn-adv-clean-dryrun">🧪 Simular Selecionados</button>
+              <button class="btn-primary-neon" id="btn-adv-clean-run">🧹 Executar Selecionados</button>
+            </div>
+          </div>
+
+          <div class="adv-sys-list" id="adv-sys-list">
+            <div class="advisor-progress">
+              <div class="spinner-cyber"></div>
+              <span>Medindo tamanhos de Windows Update, Delivery Optimization, Shaders GPU, VHDX e hiberfil.sys...</span>
+            </div>
+          </div>
+
+          <div class="adv-sys-result hidden" id="adv-sys-result"></div>
+        </div>
+      </section>
+
+      <!-- ================= VIEW 5: CONTROLE DE INICIALIZAÇÃO (STARTUP MANAGER) ================= -->
+      <section class="view" id="view-startup">
+        <header class="view-header">
+          <div>
+            <h1>🚀 Controle de Inicialização do Windows</h1>
+            <p class="subtitle">Gerencie programas configurados em <code>HKCU\...\Run</code> e <code>HKLM\...\Run</code> com 1 clique para acelerar o boot (100% reversível).</p>
+          </div>
+          <div class="header-actions">
+            <input type="text" id="input-filter-startup" class="search-mini" placeholder="Filtrar programa..." />
+            <button class="btn-glass" id="btn-refresh-startup">🔄 Atualizar Lista</button>
+          </div>
+        </header>
+
+        <div class="dup-kpi-grid">
+          <div class="kpi-box emerald glass-panel">
+            <span class="kpi-label">Ativos na Inicialização</span>
+            <span class="kpi-value" id="startup-kpi-enabled">0</span>
+            <span class="kpi-sub">Carregam junto com o Windows</span>
+          </div>
+          <div class="kpi-box cyan glass-panel">
+            <span class="kpi-label">Desativados pelo AeroDisk</span>
+            <span class="kpi-value" id="startup-kpi-disabled">0</span>
+            <span class="kpi-sub">Podem ser reativados a qualquer hora</span>
+          </div>
+          <div class="kpi-box magenta glass-panel">
+            <span class="kpi-label">Alto Impacto no Boot</span>
+            <span class="kpi-value" id="startup-kpi-high">0</span>
+            <span class="kpi-sub">Launchers e apps pesados ativos</span>
+          </div>
+        </div>
+
+        <div class="startup-table-card glass-panel">
+          <div class="startup-table-wrap">
+            <table class="proc-table startup-table">
+              <thead>
+                <tr>
+                  <th>Programa</th>
+                  <th>Registro</th>
+                  <th>Impacto</th>
+                  <th>Comando / Caminho</th>
+                  <th style="text-align:right">Iniciar c/ Windows</th>
+                </tr>
+              </thead>
+              <tbody id="startup-tbody"></tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <!-- ================= VIEW 3: ESCUDO DE PROCESSOS ================= -->
+      <section class="view" id="view-whitelist">
+        <header class="view-header">
+          <div>
+            <h1>🛡️ Escudo de Processos (Whitelist Permanente + Personalizada)</h1>
+            <p class="subtitle">IA Local (Ollama/Llama), Docker/WSL e Dev Next.js/Vercel possuem blindagem permanente. Adicione ou remova qualquer `.exe` com 1 clique.</p>
+          </div>
+          <div class="header-actions">
+            <button class="btn-glass" id="btn-refresh-whitelist">🔄 Atualizar Processos</button>
+          </div>
+        </header>
+
+        <div class="whitelist-add-bar glass-panel">
+          <input type="text" id="input-new-exe" placeholder="Digite o executável para proteger (ex: obs64.exe, blender.exe, lmstudio.exe)..." />
+          <button class="btn-primary-neon" id="btn-add-exe">+ Proteger com 1 Clique</button>
+        </div>
+
+        <div class="whitelist-layout">
+          <div class="whitelist-col glass-panel">
+            <h3>🤖 IA Local &amp; Containers (Blindagem Permanente)</h3>
+            <p class="col-hint">Nunca encerrados, mesmo rodando em segundo plano sem janela.</p>
+            <div class="chip-grid" id="ai-docker-chips"></div>
+
+            <div class="divider"></div>
+
+            <h3>💻 Dev Web, Next.js &amp; Vercel (Blindagem Permanente)</h3>
+            <p class="col-hint">IDEs, servidores locais, terminais e CLI sempre blindados.</p>
+            <div class="chip-grid" id="dev-web-chips"></div>
+
+            <div class="divider"></div>
+
+            <h3>🛡️ Sua Lista Personalizada (1 Clique)</h3>
+            <p class="col-hint">Clique no ✕ para remover da lista personalizada.</p>
+            <div class="chip-grid" id="user-whitelist-chips"></div>
+
+            <div class="divider"></div>
+
+            <h3>🔒 Núcleo Crítico do Windows (Proteção Fixa)</h3>
+            <div class="chip-grid core" id="core-whitelist-chips"></div>
+          </div>
+
+          <div class="whitelist-col glass-panel">
+            <div class="proc-list-header">
+              <h3>Processos em Execução Agora</h3>
+              <input type="text" id="input-filter-procs" class="search-mini" placeholder="Filtrar processo..." />
+            </div>
+            <div class="proc-table-wrap">
+              <table class="proc-table">
+                <thead>
+                  <tr>
+                    <th>Executável</th>
+                    <th>RAM</th>
+                    <th>Status</th>
+                    <th>Escudo</th>
+                  </tr>
+                </thead>
+                <tbody id="running-procs-tbody"></tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <!-- Floating Retractable Guided Queue Widget ("Engenheiro de Armazenamento") -->
+  <div class="guided-widget glass-panel minimized" id="guided-assistant-widget">
+    <div class="guided-header" id="guided-header">
+      <div class="guided-title-wrap">
+        <span class="guided-spark">🧠</span>
+        <span class="guided-title">Engenheiro de Storage</span>
+        <span class="guided-counter" id="guided-counter">0/0</span>
+      </div>
+      <button class="btn-guided-toggle" id="btn-guided-toggle" title="Expandir / Minimizar Assistente">▾</button>
+    </div>
+
+    <div class="guided-body" id="guided-body">
+      <div class="guided-empty" id="guided-empty">
+        <p id="guided-empty-msg">Curadoria automática do SSD C: e HD D: pronta.</p>
+        <button class="btn-primary-neon compact-full" id="btn-guided-scan">🔍 Analisar SSD C: e HD D:</button>
+      </div>
+
+      <div class="guided-card hidden" id="guided-card">
+        <div class="guided-card-top">
+          <div class="guided-badges-row">
+            <span class="traffic-badge" id="guided-risk-badge">🟢 Melhor Opção</span>
+            <span class="disk-tag cyan" id="guided-drive-tag">SSD C:</span>
+          </div>
+          <span class="guided-size" id="guided-size">0.00 GB</span>
+        </div>
+        <div class="guided-item-name" id="guided-item-name">--</div>
+        <div class="guided-item-path" id="guided-item-path" title="">--</div>
+        <p class="guided-ai-tip" id="guided-ai-tip">--</p>
+
+        <div class="guided-red-confirm hidden" id="guided-red-confirm">
+          <button class="btn-guided-confirm-red" id="btn-guided-confirm-red">⚠️ Confirmar Exclusão e Próximo</button>
+          <button class="btn-confirm-cancel" id="btn-guided-cancel-red" title="Cancelar">✕</button>
+        </div>
+
+        <div class="guided-actions" id="guided-actions">
+          <button class="btn-guided-migrate hidden" id="btn-guided-migrate">📦 Migrar p/ HD D:</button>
+          <button class="btn-guided-delete" id="btn-guided-delete">✅ Excluir Melhor Opção e Próximo</button>
+          <button class="btn-guided-skip" id="btn-guided-skip">⏭️ Pular</button>
+          <button class="btn-glass compact" id="btn-guided-radar" title="Ver no Radar de Bolhas">👁️</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Smart Bottom Engineer Status Bar (Rodapé Inteligente) -->
+  <footer class="smart-footer glass-panel" id="smart-footer-bar">
+    <div class="smart-footer-left" id="smart-footer-click-expand" title="Clique para abrir a Melhor Sugestão no Assistente">
+      <span class="pulse-dot emerald" id="smart-footer-dot"></span>
+      <span class="smart-footer-tag">ENGENHEIRO SSD/HD</span>
+      <span class="smart-footer-text" id="smart-footer-text">Curadoria automática pronta — analisando SSD C: e Disco D:...</span>
+    </div>
+    <div class="smart-footer-actions">
+      <button class="btn-footer-clean hidden" id="btn-footer-clean-best">🧹 Limpar Melhores Opções</button>
+      <button class="btn-glass compact" id="btn-footer-rescan" title="Reanalisar SSD C: e Disco D:">🔄</button>
+    </div>
+  </footer>
+
+  <!-- Background Process Confirmation Modal (Absolute Foreground & Window Safety) -->
+  <div class="modal-backdrop hidden" id="proc-confirm-modal">
+    <div class="modal-card glass-panel">
+      <div class="modal-header">
+        <div>
+          <h3>🛡️ Confirmar Encerramento de Processos em Segundo Plano</h3>
+          <p class="subtitle">Janelas visíveis (<code>IsWindowVisible</code>), janela em foco (<code>GetForegroundWindow</code>), IA/Docker e Dev já foram 100% blindados. Selecione quais processos fora da whitelist deseja encerrar:</p>
+        </div>
+        <button class="btn-icon-close" id="btn-close-proc-modal" title="Cancelar">✕</button>
+      </div>
+      <div class="modal-proc-list" id="modal-proc-list"></div>
+      <div class="modal-footer">
+        <button class="btn-glass" id="btn-proc-modal-skip">Pular Processos (Limpar Só RAM + Lixo)</button>
+        <button class="btn-primary-neon" id="btn-proc-modal-confirm">✅ Confirmar e Executar Dar Geral</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Toast Container -->
+  <div class="toast-container" id="toast-container"></div>
+
+  <script src="/static/app.js"></script>
+</body>
+</html>

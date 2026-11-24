@@ -1,0 +1,121 @@
+# AeroDisk Radar / NexusCleaner & Storage Radar Pro - .gitignore
+# Protege executáveis compilados, builds, caches, logs e dados sensíveis
+
+# ===============================
+# Executáveis Compilados e Binários
+# ===============================
+*.exe
+*.dll
+*.so
+*.dylib
+*.pyd
+AeroDiskRadar.exe
+AeroDiskRadar*.exe
+
+# ===============================
+# Build, Distribuição e Instaladores
+# ===============================
+dist/
+build/
+*.msi
+*.exe
+*.iss
+Release/
+*.zip
+*.tar.gz
+*.7z
+*.rar
+
+# ===============================
+# Ambiente Virtual e Cache Python
+# ===============================
+.venv/
+venv/
+env/
+__pycache__/
+*.pyc
+*.pyo
+.pytest_cache/
+.coverage
+.mypy_cache/
+.ruff_cache/
+.pyre/
+pip-wheel-metadata/
+*.egg-info/
+
+# ===============================
+# Dependências Node.js (se houver frontend separado)
+# ===============================
+node_modules/
+
+# ===============================
+# Arquivos de Configuração Sensíveis
+# ===============================
+.env
+.env.local
+.env.*.local
+.env.production
+.env.staging
+*.pem
+*.key
+*.crt
+*.cert
+secrets/
+*.secret
+*credentials*.json
+*token*.json
+
+# ===============================
+# Logs e Arquivos de Debug
+# ===============================
+logs/
+*.log
+*.log.*
+debug.log
+error.log
+trace.log
+*.pid
+
+# ===============================
+# Dados Locais do Usuário e Cache
+# ===============================
+data/*.json
+data/*.json.bak
+data/*.bak
+*_backup*
+*.bak
+history_log.json
+aerodisk_config.json
+nexus_config.json
+
+# ===============================
+# Cache de Ferramentas e IDEs
+# ===============================
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+.DS_Store
+Thumbs.db
+*.suo
+*.ntvs*
+*.njsproj
+*.sln
+*.sw?
+
+# ===============================
+# OS e Sistema
+# ===============================
+ehthumbs.db
+Desktop.ini
+$RECYCLE.BIN/
+System Volume Information/
+
+# ===============================
+# Arquivos Temporários de Desenvolvimento
+# ==============================*
+*.tmp
+*.temp
+*.orig
+*.rej
