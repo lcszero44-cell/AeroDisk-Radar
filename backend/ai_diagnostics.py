@@ -71,8 +71,44 @@ DUP_SKIP_FILE_NAMES: Set[str] = {
 # =============================================================================
 
 
+OLLAMA_PROCESS_NAMES: Set[str] = {
+    "ollama.exe",
+    "ollama app.exe",
+    "ollama_llama_server.exe",
+    "llama-server.exe",
+}
+
+
+def get_ollama_ram_usage() -> Dict[str, Any]:
+    """Measures real-time RSS memory consumed by local Ollama processes."""
+    total_bytes = 0
+    proc_count = 0
+    for proc in psutil.process_iter(["name", "memory_info"]):
+        try:
+            pname = (proc.info.get("name") or "").lower()
+            if pname in OLLAMA_PROCESS_NAMES:
+                mem = proc.info.get("memory_info")
+                if mem:
+                    total_bytes += int(mem.rss)
+                proc_count += 1
+        except (psutil.NoSuchProcess, psutil.AccessDenied, psutil.ZombieProcess):
+            continue
+
+    ram_mb = round(total_bytes / (1024 ** 2), 1)
+    ram_gb = round(total_bytes / (1024 ** 3), 2)
+    ram_str = f"{ram_gb:.2f} GB" if ram_gb >= 1.0 else f"{ram_mb:.0f} MB"
+    return {
+        "ram_bytes": total_bytes,
+        "ram_mb": ram_mb,
+        "ram_gb": ram_gb,
+        "ram_str": ram_str,
+        "process_count": proc_count,
+    }
+
+
 def get_ollama_status(timeout: float = 1.2) -> Dict[str, Any]:
-    """Probes local Ollama service and auto-selects the best installed model."""
+    """Probes local Ollama service, measures its live RAM usage, and auto-selects the best installed model."""
+    ram_usage = get_ollama_ram_usage()
     url = f"{OLLAMA_BASE_URL}/api/tags"
     try:
         req = urllib.request.Request(url, method="GET")
@@ -86,6 +122,7 @@ def get_ollama_status(timeout: float = 1.2) -> Dict[str, Any]:
                 "selected_model": None,
                 "models": [],
                 "keep_alive": OLLAMA_KEEP_ALIVE,
+                **ram_usage,
             }
 
         selected = models[0]
@@ -101,6 +138,7 @@ def get_ollama_status(timeout: float = 1.2) -> Dict[str, Any]:
             "selected_model": selected,
             "models": models[:12],
             "keep_alive": OLLAMA_KEEP_ALIVE,
+            **ram_usage,
         }
     except Exception:
         return {
@@ -109,6 +147,7 @@ def get_ollama_status(timeout: float = 1.2) -> Dict[str, Any]:
             "selected_model": None,
             "models": [],
             "keep_alive": OLLAMA_KEEP_ALIVE,
+            **ram_usage,
         }
 
 

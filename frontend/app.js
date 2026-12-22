@@ -140,6 +140,9 @@
     } else if (viewName === "health") {
       loadNotebookHealth();
       loadAdvancedCleanOptions();
+      loadDefenderStatus();
+      loadRecentDownloads();
+      loadProcessAlerts();
     }
   }
 
@@ -192,8 +195,25 @@
       $("#sub-ram").textContent = `${data.ram.used_gb} / ${data.ram.total_gb} GB`;
       $("#meta-ram-free").textContent = `${data.ram.available_gb} GB disponíveis`;
 
-      // Uptime & Admin Badge
-      $("#uptime-pill").textContent = formatUptime(data.uptime_seconds || 0);
+      // Uptime & Admin Badge (Warn if uptime >= 7 days)
+      const uptimeSec = data.uptime_seconds || 0;
+      const uptimePill = $("#uptime-pill");
+      const uptimeOver7d = uptimeSec >= 7 * 86400;
+      uptimePill.textContent = uptimeOver7d ? `⚠️ ${formatUptime(uptimeSec)}` : formatUptime(uptimeSec);
+      uptimePill.classList.toggle("uptime-warning", uptimeOver7d);
+      uptimePill.title = uptimeOver7d
+        ? "Sistema ligado há mais de 7 dias. Recomenda-se um Reinício Completo do Windows (Iniciar > Reiniciar) para limpar o kernel/drivers e contornar a Inicialização Rápida."
+        : "Tempo de atividade desde o último reinício completo do Windows";
+
+      // Live Ollama RAM usage in sidebar
+      const ollamaRamEl = $("#ollama-ram-live");
+      if (ollamaRamEl && data.ollama_ram) {
+        ollamaRamEl.textContent =
+          data.ollama_ram.process_count > 0
+            ? data.ollama_ram.ram_str
+            : "0 MB (inativo)";
+      }
+
       const badge = $("#admin-badge");
       const badgeText = $("#admin-badge-text");
       if (data.is_admin) {
@@ -314,10 +334,12 @@
         ]
       : [
           { pct: 20, text: "1/4 Criando Ponto de Restauração do Windows e verificando processos ociosos..." },
-          { pct: 50, text: "2/4 Invocando EmptyWorkingSet (janela em foco e IA/Dev 100% preservados)..." },
+          { pct: 50, text: "2/4 Invocando EmptyWorkingSet + Standby List Win32 (IA/Dev e foco 100% preservados)..." },
           { pct: 78, text: "3/4 Removendo %TEMP%, Thumbnails, Shaders GPU, Caches Órfãos e Lixeira..." },
-          { pct: 94, text: "4/4 Atualizando comparativo Antes e Depois..." },
+          { pct: 94, text: "4/4 Consolidando snapshot real de RAM e Antes/Depois..." },
         ];
+
+    setSmartFooterState("running", isDry ? "Simulação (Dry-Run) em andamento..." : "Limpeza Dar Geral em andamento...");
 
     let stepIdx = 0;
     stageEl.textContent = stages[0].text;
@@ -333,6 +355,7 @@
       const payload = {
         clean_processes: $("#opt-procs").checked,
         clean_ram: $("#opt-ram").checked,
+        purge_standby_list: Boolean($("#opt-standby")?.checked),
         clean_junk: $("#opt-junk").checked,
         clean_dev_orphan_caches: $("#opt-dev-caches").checked,
         enable_turbo: $("#opt-turbo").checked,
@@ -352,6 +375,7 @@
         progressEl.classList.add("hidden");
         state.isCleaning = false;
         btn.disabled = false;
+        setSmartFooterState("idle");
         openProcessConfirmModal(report.candidate_processes);
         return;
       }
@@ -366,12 +390,17 @@
       pollTelemetry();
 
       if (isDry) {
+        setSmartFooterState("done", `Simulação concluída: ${formatBytes(report.junk_removed_bytes)} mapeados (nada alterado)`);
         showToast(
           `🧪 Simulação concluída! ${formatBytes(report.junk_removed_bytes)} de lixo e ${report.processes_closed_count} processo(s) identificados (nada alterado).`,
           "warn",
           4800
         );
       } else {
+        setSmartFooterState(
+          "done",
+          `Limpeza concluída • RAM Livre: ${report.ram_available_before_gb} → ${report.ram_available_after_gb} GB • ${formatBytes(report.junk_removed_bytes)} limpos`
+        );
         showToast(
           `Dar Geral concluído! RAM Livre: ${report.ram_available_before_gb} GB → ${report.ram_available_after_gb} GB • ${formatBytes(report.junk_removed_bytes)} limpos.`,
           "success",
@@ -381,6 +410,7 @@
     } catch (err) {
       clearInterval(stageTimer);
       progressEl.classList.add("hidden");
+      setSmartFooterState("idle");
       showToast(`Erro durante a limpeza: ${err.message}`, "error");
     } finally {
       state.isCleaning = false;
@@ -422,9 +452,9 @@
       ? "Seriam sugeridos para encerramento"
       : `${r.ram_trimmed_processes} processos inativos com RAM otimizada`;
 
-    const ramGb = r.ram_freed_bytes / (1024 ** 3);
+    const ramGb = (r.ram_freed_bytes || 0) / (1024 ** 3);
     animateValue($("#kpi-ram"), 0, ramGb, 800, (v) =>
-      v >= 1 ? `${v.toFixed(2)} GB` : `${Math.round(v * 1024)} MB`
+      v >= 1 ? `+${v.toFixed(2)} GB` : v > 0 ? `+${Math.round(v * 1024)} MB` : "0 MB"
     );
     const availBefore = r.ram_available_before_gb != null ? `${r.ram_available_before_gb} GB` : "--";
     const availAfter = r.ram_available_after_gb != null ? `${r.ram_available_after_gb} GB` : "--";
@@ -432,7 +462,24 @@
       ? `RAM Livre atual: ${availBefore} (${r.ram_before_percent}% em uso)`
       : `RAM Livre: ${availBefore} → ${availAfter} (${r.ram_before_percent}% → ${r.ram_after_percent}%)`;
 
-    const junkGb = r.junk_removed_bytes / (1024 ** 3);
+    const wsEl = $("#kpi-ram-ws");
+    if (wsEl) {
+      const wsParts = [];
+      if (!isDry && (r.working_set_reduced_bytes || 0) > 0) {
+        wsParts.push(`Working set reduzido (estimado): ${formatBytes(r.working_set_reduced_bytes)}`);
+      }
+      if (!isDry && r.standby_list?.executed) {
+        wsParts.push("Standby List: OK");
+      }
+      if (wsParts.length > 0) {
+        wsEl.textContent = wsParts.join(" • ");
+        wsEl.classList.remove("hidden");
+      } else {
+        wsEl.classList.add("hidden");
+      }
+    }
+
+    const junkGb = (r.junk_removed_bytes || 0) / (1024 ** 3);
     animateValue($("#kpi-junk"), 0, junkGb, 800, (v) =>
       v >= 1 ? `${v.toFixed(2)} GB` : `${(v * 1024).toFixed(1)} MB`
     );
@@ -440,21 +487,31 @@
       ? `${formatNumber(r.junk_files_removed)} itens seriam limpos`
       : `${formatNumber(r.junk_files_removed)} itens removidos + Lixeira limpa`;
 
-    // Junk breakdown
+    // Junk breakdown (explicit Recycle Bin + sorted by size + closing Total row)
     const junkList = $("#report-junk-list");
     junkList.innerHTML = "";
-    (r.junk_breakdown || []).forEach((item) => {
+    const breakdownItems = [...(r.junk_breakdown || [])];
+    breakdownItems.forEach((item) => {
       const li = document.createElement("li");
-      li.innerHTML = `<span>${item.category} (${formatNumber(item.files_removed)})</span><span>${formatBytes(item.bytes_freed)}</span>`;
+      const isRecycleBin = (item.category || "").toLowerCase().includes("lixeira");
+      if (isRecycleBin && item.bytes_freed > 0) li.className = "detail-highlight-row";
+      const label = isRecycleBin ? `🗑️ ${item.category}` : item.category;
+      li.innerHTML = `<span>${label} (${formatNumber(item.files_removed)})</span><span>${formatBytes(item.bytes_freed)}</span>`;
       junkList.appendChild(li);
     });
+    if (breakdownItems.length > 0) {
+      const totalLi = document.createElement("li");
+      totalLi.className = "detail-total-row";
+      totalLi.innerHTML = `<span>Total ${isDry ? "Estimado" : "Limpo"}</span><span>${formatBytes(r.junk_removed_bytes)}</span>`;
+      junkList.appendChild(totalLi);
+    }
 
-    // Closed / Candidate processes
+    // Closed / Candidate processes + Top 5 RAM-trimmed accordion
     const procList = $("#report-procs-list");
     procList.innerHTML = "";
     if (!r.processes_closed || r.processes_closed.length === 0) {
       const li = document.createElement("li");
-      li.innerHTML = `<span>Nenhum processo ocioso excedente detectado</span><span>100% Limpo</span>`;
+      li.innerHTML = `<span>Nenhum processo ocioso encerrado</span><span>${r.ram_trimmed_processes || 0} otimizados</span>`;
       procList.appendChild(li);
     } else {
       r.processes_closed.forEach((p) => {
@@ -462,6 +519,35 @@
         li.innerHTML = `<span>${p.name} (PID ${p.pid})</span><span>${p.ram_mb} MB</span>`;
         procList.appendChild(li);
       });
+    }
+
+    if (!isDry && r.standby_list?.message && !r.standby_list.message.includes("desativada")) {
+      const sbLi = document.createElement("li");
+      sbLi.className = r.standby_list.executed ? "detail-highlight-row" : "";
+      sbLi.innerHTML = `<span>⚡ Standby List (Win32)</span><span>${r.standby_list.executed ? "Purgada" : "Ignorada"}</span>`;
+      sbLi.title = r.standby_list.message;
+      procList.appendChild(sbLi);
+    }
+
+    const trimmedAcc = $("#report-trimmed-accordion");
+    const trimmedSummary = $("#report-trimmed-summary");
+    const trimmedList = $("#report-trimmed-list");
+    const topTrimmed = r.top_trimmed_processes || [];
+    if (trimmedAcc && trimmedList && !isDry && topTrimmed.length > 0) {
+      trimmedAcc.classList.remove("hidden");
+      trimmedAcc.open = !r.processes_closed || r.processes_closed.length === 0;
+      if (trimmedSummary) {
+        trimmedSummary.textContent = `Top ${topTrimmed.length} processos com RAM otimizada (${r.ram_trimmed_processes} no total)`;
+      }
+      trimmedList.innerHTML = "";
+      topTrimmed.forEach((p) => {
+        const li = document.createElement("li");
+        const inst = p.instances > 1 ? ` (${p.instances}×)` : "";
+        li.innerHTML = `<span>${p.name}${inst}</span><span>-${p.reduced_mb.toFixed(1)} MB</span>`;
+        trimmedList.appendChild(li);
+      });
+    } else if (trimmedAcc) {
+      trimmedAcc.classList.add("hidden");
     }
 
     card.scrollIntoView({ behavior: "smooth", block: "nearest" });
@@ -1632,10 +1718,35 @@
     $("#btn-refresh-health")?.addEventListener("click", () => {
       loadNotebookHealth();
       loadAdvancedCleanOptions();
+      loadDefenderStatus();
+      loadRecentDownloads();
+      loadProcessAlerts();
     });
     $("#btn-run-ssd-trim")?.addEventListener("click", runSsdTrim);
     $("#btn-adv-clean-dryrun")?.addEventListener("click", () => runAdvancedClean(true));
     $("#btn-adv-clean-run")?.addEventListener("click", () => runAdvancedClean(false));
+
+    // Security & Gaming/AI Boost listeners
+    $("#btn-gaming-prepare")?.addEventListener("click", runGamingPrepare);
+    $("#btn-defender-quick")?.addEventListener("click", () => startDefenderScan("quick"));
+    $("#btn-defender-downloads")?.addEventListener("click", () => startDefenderScan("downloads"));
+    $("#btn-refresh-downloads")?.addEventListener("click", loadRecentDownloads);
+    $("#btn-refresh-proc-alerts")?.addEventListener("click", loadProcessAlerts);
+
+    // Unified 1-Click Total Optimization listeners
+    $("#btn-refresh-startup-diag")?.addEventListener("click", loadStartupDiagnostics);
+    $("#btn-total-opt-run")?.addEventListener("click", runTotalOptimization);
+    $("#btn-close-total-summary")?.addEventListener("click", () => $("#total-opt-summary")?.classList.add("hidden"));
+    $("#btn-total-undo-trash")?.addEventListener("click", undoLastDeletion);
+    $("#btn-total-restart-step1")?.addEventListener("click", () => {
+      $("#btn-total-restart-step1")?.classList.add("hidden");
+      $("#total-restart-confirm")?.classList.remove("hidden");
+    });
+    $("#btn-total-restart-cancel")?.addEventListener("click", () => {
+      $("#total-restart-confirm")?.classList.add("hidden");
+      $("#btn-total-restart-step1")?.classList.remove("hidden");
+    });
+    $("#btn-total-restart-confirm")?.addEventListener("click", executeRestartWindows);
 
     // Advisor Feed & Guided Assistant Widget listeners
     $("#btn-undo-last-delete").addEventListener("click", undoLastDeletion);
@@ -1653,6 +1764,7 @@
     });
 
     $("#guided-header").addEventListener("click", toggleGuidedWidget);
+    $("#btn-guided-header-trigger")?.addEventListener("click", toggleGuidedWidget);
     $("#btn-guided-migrate").addEventListener("click", () => {
       const cur = getCurrentGuidedCard();
       if (cur && cur.move_applicable && cur.move_safety !== "red") {
@@ -1670,7 +1782,7 @@
       const cur = getCurrentGuidedCard();
       if (cur) focusItemInRadar(cur.path, cur.parent_path);
     });
-    $("#smart-footer-click-expand").addEventListener("click", () => expandGuidedWidget());
+    $("#smart-footer-click-expand").addEventListener("click", () => toggleGuidedWidget());
     $("#btn-footer-clean-best").addEventListener("click", cleanBestOptionsFromFooter);
     $("#btn-footer-rescan").addEventListener("click", () => startAdvisorScan({ silentAuto: false }));
 
@@ -1701,6 +1813,10 @@
       const badge = $("#ollama-badge");
       const dot = $("#ollama-dot");
       const txt = $("#ollama-badge-text");
+      const ramEl = $("#ollama-ram-live");
+      if (ramEl) {
+        ramEl.textContent = st.process_count > 0 ? (st.ram_str || `${st.ram_mb} MB`) : "0 MB (inativo)";
+      }
       if (st.online && st.has_models) {
         badge.classList.add("online");
         dot.className = "pulse-dot emerald";
@@ -2117,13 +2233,43 @@
     const widget = $("#guided-assistant-widget");
     state.advisor.expanded = !state.advisor.expanded;
     widget.classList.toggle("minimized", !state.advisor.expanded);
-    $("#btn-guided-toggle").textContent = state.advisor.expanded ? "−" : "▾";
+    $("#btn-guided-header-trigger")?.classList.toggle("active", state.advisor.expanded);
   }
 
   function expandGuidedWidget() {
     state.advisor.expanded = true;
     $("#guided-assistant-widget").classList.remove("minimized");
-    $("#btn-guided-toggle").textContent = "−";
+    $("#btn-guided-header-trigger")?.classList.add("active");
+  }
+
+  function setSmartFooterState(mode, customText = null) {
+    const bar = $("#smart-footer-bar");
+    const stateEl = $("#smart-footer-state");
+    const dotEl = $("#smart-footer-dot");
+    const txtEl = $("#smart-footer-text");
+    if (!bar || !stateEl) return;
+
+    bar.classList.remove("state-running", "state-done");
+    stateEl.classList.remove("idle", "running", "done");
+
+    if (mode === "running") {
+      bar.classList.add("state-running");
+      stateEl.classList.add("running");
+      stateEl.textContent = "Em andamento";
+      if (dotEl) dotEl.className = "pulse-dot amber";
+      if (customText && txtEl) txtEl.textContent = customText;
+    } else if (mode === "done") {
+      bar.classList.add("state-done");
+      stateEl.classList.add("done");
+      stateEl.textContent = "Concluída";
+      if (dotEl) dotEl.className = "pulse-dot emerald";
+      if (customText && txtEl) txtEl.textContent = customText;
+    } else {
+      stateEl.classList.add("idle");
+      stateEl.textContent = "Pronto";
+      if (dotEl) dotEl.className = "pulse-dot emerald";
+      if (customText && txtEl) txtEl.textContent = customText;
+    }
   }
 
   function getActiveGuidedQueue() {
@@ -2195,7 +2341,8 @@
     const isDry = Boolean($("#opt-dry-run")?.checked);
     const btn = $("#btn-footer-clean-best");
     btn.disabled = true;
-    btn.textContent = isDry ? "🧪 Simulando..." : "⏳ Limpando melhores opções...";
+    btn.textContent = isDry ? "🧪 Simulando..." : "⏳ Limpando...";
+    setSmartFooterState("running", isDry ? "Simulando limpeza das melhores opções..." : "Limpeza das melhores opções em andamento...");
     try {
       const res = await apiFetch("/api/advisor/delete", {
         method: "POST",
@@ -2209,6 +2356,7 @@
         );
         btn.disabled = false;
         if (res.latest_scan) renderSmartFooter(res.latest_scan);
+        setSmartFooterState("done", `Simulação concluída: ${formatBytes(res.freed_bytes)} previstos (nada alterado)`);
         return;
       }
       showToast(
@@ -2220,12 +2368,14 @@
         renderAdvisorFeed(res.latest_scan);
         renderGuidedWidget();
       }
+      setSmartFooterState("done", `Limpeza concluída • ${res.deleted_count} item(ns) removidos (${formatBytes(res.freed_bytes)})`);
       if (res.history) updateUndoButtonUI(res.history);
       loadBeforeAfterMetrics();
       pollTelemetry();
     } catch (err) {
       showToast(`Erro na limpeza rápida: ${err.message}`, "error");
       btn.disabled = false;
+      setSmartFooterState("idle");
     }
   }
 
@@ -2235,9 +2385,11 @@
     const emptyEl = $("#guided-empty");
     const cardEl = $("#guided-card");
     const counterEl = $("#guided-counter");
+    const triggerCounterEl = $("#guided-trigger-counter");
 
     if (total === 0) {
       counterEl.textContent = "0/0";
+      if (triggerCounterEl) triggerCounterEl.textContent = "0/0";
       emptyEl.classList.remove("hidden");
       cardEl.classList.add("hidden");
       $("#guided-empty-msg").textContent = state.advisor.latest
@@ -2251,6 +2403,7 @@
     const item = queue[idx];
 
     counterEl.textContent = `Sugestão ${idx + 1} de ${total}`;
+    if (triggerCounterEl) triggerCounterEl.textContent = `${idx + 1}/${total}`;
     emptyEl.classList.add("hidden");
     cardEl.classList.remove("hidden");
     $("#guided-red-confirm").classList.add("hidden");
@@ -2923,10 +3076,22 @@
     if ($("#ba-ssd-before")) $("#ba-ssd-before").textContent = `${b.ssd_c_free_gb} GB`;
     if ($("#ba-ssd-now")) $("#ba-ssd-now").textContent = `${c.ssd_c_free_gb} GB`;
     const ssdDeltaEl = $("#ba-ssd-delta");
+    const ssdNoteEl = $("#ba-ssd-note");
     if (ssdDeltaEl) {
       const val = Number(d.ssd_c_free_gb || 0);
       ssdDeltaEl.textContent = `${val >= 0 ? "+" : ""}${val.toFixed(2)} GB no SSD C:`;
       ssdDeltaEl.className = `ba-delta ${val < 0 ? "neg" : ""}`;
+      if (ssdNoteEl) {
+        if (val < -0.05) {
+          const rpName = data.last_restore_point?.name || "AeroDisk Radar Backup";
+          ssdNoteEl.textContent = data.last_restore_point?.created
+            ? `ℹ️ Queda explicada pelo Ponto de Restauração (${rpName}) ou arquivos de sistema/swap gerados no período.`
+            : `ℹ️ Variação negativa pode ocorrer por Ponto de Restauração (${rpName}) ou arquivos de sistema/swap criados no período.`;
+          ssdNoteEl.classList.remove("hidden");
+        } else {
+          ssdNoteEl.classList.add("hidden");
+        }
+      }
     }
 
     if ($("#ba-ram-before")) $("#ba-ram-before").textContent = `${b.ram_available_gb} GB`;
@@ -2939,11 +3104,17 @@
     }
 
     if ($("#ba-boot-time")) $("#ba-boot-time").textContent = c.last_boot_str || "--";
-    if ($("#ba-boot-uptime")) {
+    const bootUptimeEl = $("#ba-boot-uptime");
+    if (bootUptimeEl) {
       const mins = Math.round(c.uptime_minutes || 0);
       const hrs = Math.floor(mins / 60);
       const rem = mins % 60;
-      $("#ba-boot-uptime").textContent = `Ativo há ${hrs}h ${rem}m`;
+      const over7d = mins >= 7 * 1440;
+      bootUptimeEl.textContent = over7d ? `⚠️ Ativo há ${hrs}h ${rem}m (> 7d)` : `Ativo há ${hrs}h ${rem}m`;
+      bootUptimeEl.className = `ba-delta ${over7d ? "uptime-warn" : "neutral"}`;
+      bootUptimeEl.title = over7d
+        ? "Uptime acima de 7 dias. Faça um Reinício Completo do Windows (Iniciar > Reiniciar) para limpar kernel/drivers e contornar a Inicialização Rápida."
+        : "Tempo contínuo desde o último boot completo";
     }
 
     if ($("#ba-startup-before")) $("#ba-startup-before").textContent = `${b.startup_enabled_count}`;
@@ -3206,6 +3377,583 @@
     }
   }
 
+  // ---------------------------------------------------------------------------
+  // SECURITY LAYER (DEFENDER, DOWNLOADS INSPECTOR, PROCESS ALERTS) & GAMING BOOST
+  // ---------------------------------------------------------------------------
+  let defenderPollTimer = null;
+
+  function renderDefenderStatus(job) {
+    const box = $("#defender-status-box");
+    const pill = $("#defender-status-pill");
+    const msg = $("#defender-status-msg");
+    if (!box || !pill || !msg) return;
+
+    if (!job) {
+      box.className = "defender-status-box idle";
+      pill.className = "defender-status-pill idle";
+      pill.textContent = "Pronto";
+      msg.textContent = 'Clique em "Scan Rápido" ou "Escanear Pasta Downloads" para iniciar a verificação.';
+      return;
+    }
+
+    const v = job.verdict || (job.status === "running" ? "running" : "idle");
+    const labelMap = {
+      running: `Escaneando (${job.elapsed_seconds || 0}s)`,
+      clean: "Limpo",
+      threat: "Ameaça encontrada",
+      error: "Erro / Indisponível",
+      idle: "Pronto",
+    };
+
+    box.className = `defender-status-box ${v}`;
+    pill.className = `defender-status-pill ${v}`;
+    pill.textContent = labelMap[v] || "Pronto";
+    msg.textContent = job.message || "--";
+    msg.title = job.details || "";
+  }
+
+  async function loadDefenderStatus() {
+    try {
+      const data = await apiFetch("/api/security/defender/status");
+      if (data.latest) {
+        renderDefenderStatus(data.latest);
+        if (data.latest.status === "running") {
+          pollDefenderScan(data.latest.scan_id);
+        }
+      }
+    } catch {
+      // Ignore transient failure
+    }
+  }
+
+  function setDefenderButtonsBusy(busy) {
+    const qBtn = $("#btn-defender-quick");
+    const dBtn = $("#btn-defender-downloads");
+    if (qBtn) qBtn.disabled = busy;
+    if (dBtn) dBtn.disabled = busy;
+  }
+
+  function pollDefenderScan(scanId) {
+    if (defenderPollTimer) clearInterval(defenderPollTimer);
+    setDefenderButtonsBusy(true);
+    defenderPollTimer = setInterval(async () => {
+      try {
+        const st = await apiFetch(`/api/security/defender/scan/${scanId}`);
+        renderDefenderStatus(st);
+        if (st.status !== "running") {
+          clearInterval(defenderPollTimer);
+          defenderPollTimer = null;
+          setDefenderButtonsBusy(false);
+          const toastType = st.verdict === "clean" ? "success" : st.verdict === "threat" ? "error" : "warn";
+          showToast(st.message, toastType, 5500);
+        }
+      } catch {
+        clearInterval(defenderPollTimer);
+        defenderPollTimer = null;
+        setDefenderButtonsBusy(false);
+      }
+    }, 650);
+  }
+
+  async function startDefenderScan(mode, targetPath = null, triggerBtn = null) {
+    const prevText = triggerBtn ? triggerBtn.textContent : "";
+    if (triggerBtn) {
+      triggerBtn.disabled = true;
+      triggerBtn.textContent = "⏳ Escaneando...";
+    }
+    setDefenderButtonsBusy(true);
+    try {
+      const job = await apiFetch("/api/security/defender/scan", {
+        method: "POST",
+        body: JSON.stringify({ mode, path: targetPath }),
+      });
+      renderDefenderStatus(job);
+      showToast(`🛡️ Windows Defender iniciado: ${job.target_label}`, "info", 3200);
+      pollDefenderScan(job.scan_id);
+    } catch (err) {
+      setDefenderButtonsBusy(false);
+      renderDefenderStatus({ verdict: "error", message: err.message });
+      showToast(`Erro no Windows Defender: ${err.message}`, "error", 5000);
+    } finally {
+      if (triggerBtn) {
+        setTimeout(() => {
+          triggerBtn.disabled = false;
+          triggerBtn.textContent = prevText || "🛡️ Escanear";
+        }, 1200);
+      }
+    }
+  }
+
+  async function loadRecentDownloads() {
+    const tbody = $("#downloads-inspector-tbody");
+    const metaEl = $("#downloads-inspector-meta");
+    if (!tbody) return;
+    try {
+      const data = await apiFetch("/api/security/downloads?limit=15");
+      if (metaEl) {
+        metaEl.innerHTML = `${data.count || 0} arquivo(s) • <strong>${data.total_str || "0 MB"}</strong>`;
+      }
+      tbody.innerHTML = "";
+      const items = data.items || [];
+      if (items.length === 0) {
+        tbody.innerHTML = `<tr><td colspan="4" style="text-align:center;color:#94a3b8;padding:18px;">Nenhum instalador ou compactado recente encontrado em Downloads.</td></tr>`;
+        return;
+      }
+
+      items.forEach((it) => {
+        const tr = document.createElement("tr");
+        const tagClass = it.is_script ? "amber" : it.is_installer ? "cyan" : "emerald";
+        tr.innerHTML = `
+          <td>
+            <div class="sec-file-name">
+              <span class="disk-tag ${tagClass}" style="margin-right:6px;">${it.ext}</span>${it.name}
+            </div>
+            <div class="sec-file-path" title="${it.path.replace(/"/g, "&quot;")}">${it.path}</div>
+          </td>
+          <td class="proc-ram">${it.size_str}</td>
+          <td style="font-family:var(--font-mono);font-size:11px;color:#94a3b8;white-space:nowrap;">${it.modified_str}</td>
+          <td style="text-align:right">
+            <div class="sec-row-actions">
+              <button class="btn-sec-scan" data-dl-scan="${encodeURIComponent(it.path)}" title="Escanear este arquivo com Windows Defender">🛡️ Escanear</button>
+              <button class="btn-sec-trash" data-dl-trash="${encodeURIComponent(it.path)}" title="Mover este arquivo com segurança para a Lixeira do Windows">🗑️ Lixeira</button>
+            </div>
+          </td>
+        `;
+
+        const scanBtn = tr.querySelector("[data-dl-scan]");
+        const trashBtn = tr.querySelector("[data-dl-trash]");
+        scanBtn.addEventListener("click", () => {
+          startDefenderScan("file", decodeURIComponent(scanBtn.dataset.dlScan), scanBtn);
+        });
+        trashBtn.addEventListener("click", () => {
+          trashDownloadItem(decodeURIComponent(trashBtn.dataset.dlTrash), trashBtn);
+        });
+        tbody.appendChild(tr);
+      });
+    } catch (err) {
+      tbody.innerHTML = `<tr><td colspan="4" style="text-align:center;color:#fca5a5;padding:16px;">Erro ao carregar Downloads: ${err.message}</td></tr>`;
+    }
+  }
+
+  async function trashDownloadItem(filePath, triggerBtn) {
+    if (triggerBtn) {
+      triggerBtn.disabled = true;
+      triggerBtn.textContent = "⏳ Movendo...";
+    }
+    try {
+      const res = await apiFetch("/api/security/downloads/trash", {
+        method: "POST",
+        body: JSON.stringify({ path: filePath }),
+      });
+      showToast(res.message || "Movido para a Lixeira com segurança.", "success", 4200);
+      if (res.history) updateUndoButtonUI(res.history);
+      loadRecentDownloads();
+      pollTelemetry();
+    } catch (err) {
+      showToast(`Erro ao mover para Lixeira: ${err.message}`, "error", 4800);
+      if (triggerBtn) {
+        triggerBtn.disabled = false;
+        triggerBtn.textContent = "🗑️ Lixeira";
+      }
+    }
+  }
+
+  async function loadProcessAlerts() {
+    const tbody = $("#proc-alerts-tbody");
+    const pill = $("#proc-alerts-pill");
+    if (!tbody) return;
+    tbody.innerHTML = `<tr><td colspan="5" style="text-align:center;color:#94a3b8;padding:16px;">Analisando CPU, RAM e caminhos de processos fora da blindagem...</td></tr>`;
+    try {
+      const data = await apiFetch("/api/security/processes/alerts");
+      const items = data.items || [];
+      if (pill) {
+        pill.textContent = items.length === 0 ? "0 alertas • Limpo" : `${items.length} alerta(s)`;
+        pill.className = `sev-pill ${items.some((i) => i.severity === "high") ? "critico" : items.length > 0 ? "moderado" : "normal"}`;
+      }
+      tbody.innerHTML = "";
+      if (items.length === 0) {
+        tbody.innerHTML = `<tr><td colspan="5" style="text-align:center;color:#6ee7b7;padding:18px;">✅ Nenhum processo suspeito ou de alto consumo fora da Blindagem IA &amp; Dev no momento.</td></tr>`;
+        return;
+      }
+
+      items.forEach((p) => {
+        const tr = document.createElement("tr");
+        tr.innerHTML = `
+          <td>
+            <div class="sec-file-name">${p.name} <small style="color:#64748b">PID ${p.pid}</small></div>
+            <div class="sec-file-path" title="${(p.exe_path || "").replace(/"/g, "&quot;")}">${p.exe_path || "--"}</div>
+          </td>
+          <td class="proc-ram">${p.cpu_percent}%</td>
+          <td class="proc-ram">${p.ram_str}</td>
+          <td><span class="sec-proc-reason ${p.severity}">${p.reason}</span></td>
+          <td style="text-align:right">
+            <div class="sec-row-actions">
+              <button class="btn-dup-del" data-proc-step1="${p.pid}">Encerrar</button>
+              <button class="btn-adv-confirm-red hidden" data-proc-confirm="${p.pid}">⚠️ Confirmar</button>
+              <button class="btn-glass compact hidden" data-proc-cancel="${p.pid}" title="Cancelar">✕</button>
+            </div>
+          </td>
+        `;
+
+        const step1 = tr.querySelector("[data-proc-step1]");
+        const confirmBtn = tr.querySelector("[data-proc-confirm]");
+        const cancelBtn = tr.querySelector("[data-proc-cancel]");
+
+        step1.addEventListener("click", () => {
+          step1.classList.add("hidden");
+          confirmBtn.classList.remove("hidden");
+          cancelBtn.classList.remove("hidden");
+        });
+        cancelBtn.addEventListener("click", () => {
+          confirmBtn.classList.add("hidden");
+          cancelBtn.classList.add("hidden");
+          step1.classList.remove("hidden");
+        });
+        confirmBtn.addEventListener("click", () => {
+          terminateAlertProcess(p.pid, p.name, confirmBtn);
+        });
+        tbody.appendChild(tr);
+      });
+    } catch (err) {
+      tbody.innerHTML = `<tr><td colspan="5" style="text-align:center;color:#fca5a5;padding:16px;">Erro ao inspecionar processos: ${err.message}</td></tr>`;
+    }
+  }
+
+  async function terminateAlertProcess(pid, name, btn) {
+    btn.disabled = true;
+    btn.textContent = "⏳...";
+    try {
+      const res = await apiFetch("/api/security/processes/terminate", {
+        method: "POST",
+        body: JSON.stringify({ pid }),
+      });
+      showToast(`✅ ${res.message} (${res.freed_ram_str})`, "success", 4200);
+      loadProcessAlerts();
+      pollTelemetry();
+    } catch (err) {
+      showToast(`Erro ao encerrar '${name}': ${err.message}`, "error", 5000);
+      btn.disabled = false;
+      btn.textContent = "⚠️ Confirmar";
+    }
+  }
+
+  async function loadDirectXCacheSize() {
+    const tag = $("#dx-cache-size-tag");
+    if (!tag) return;
+    try {
+      const data = await apiFetch("/api/gaming/dx-cache");
+      tag.textContent = data.size_str || "0 MB";
+    } catch {
+      tag.textContent = "-- MB";
+    }
+  }
+
+  async function runGamingPrepare() {
+    const btn = $("#btn-gaming-prepare");
+    const resEl = $("#gaming-boost-result");
+    const cleanDx = Boolean($("#chk-gaming-dx-cache")?.checked);
+    if (!btn) return;
+
+    btn.disabled = true;
+    btn.textContent = "⏳ Preparando...";
+    setSmartFooterState("running", "Preparando RAM e Standby List para Jogo / IA Local...");
+
+    try {
+      const res = await apiFetch("/api/gaming/prepare", {
+        method: "POST",
+        body: JSON.stringify({ clean_dx_cache: cleanDx }),
+      });
+      if (resEl) {
+        resEl.textContent = res.summary_line;
+        resEl.classList.remove("hidden");
+      }
+      if (res.dx_cache_remaining && $("#dx-cache-size-tag")) {
+        $("#dx-cache-size-tag").textContent = res.dx_cache_remaining.size_str || "0 MB";
+      }
+      if (res.before_after) renderBeforeAfterMetrics(res.before_after);
+      pollTelemetry();
+      setSmartFooterState("done", res.summary_line);
+      showToast(res.summary_line, "success", 5200);
+    } catch (err) {
+      setSmartFooterState("idle");
+      showToast(`Erro ao preparar para Jogo/IA: ${err.message}`, "error", 4800);
+    } finally {
+      btn.disabled = false;
+      btn.textContent = "⚡ Impulsionar";
+    }
+  }
+
+  // ---------------------------------------------------------------------------
+  // UNIFIED 1-CLICK TOTAL OPTIMIZATION & STARTUP DIAGNOSTICS
+  // ---------------------------------------------------------------------------
+  let totalOptPollTimer = null;
+  let totalOptDefenderPollTimer = null;
+
+  async function loadStartupDiagnostics() {
+    const refreshBtn = $("#btn-refresh-startup-diag");
+    if (refreshBtn) refreshBtn.disabled = true;
+    try {
+      const d = await apiFetch("/api/total-optimization/diagnostics");
+
+      if ($("#diag-green-val")) $("#diag-green-val").textContent = d.green?.total_str || "0 MB";
+      if ($("#diag-green-sub")) {
+        $("#diag-green-sub").textContent = d.green?.summary || "Temp, Lixeira e Caches";
+        $("#diag-green-sub").title = d.green?.summary || "";
+      }
+
+      if ($("#diag-yellow-val")) $("#diag-yellow-val").textContent = d.yellow?.total_str || "0 MB";
+      if ($("#diag-yellow-sub")) {
+        $("#diag-yellow-sub").textContent = d.yellow?.summary || "Compactados em Downloads";
+        $("#diag-yellow-sub").title = d.yellow?.summary || "";
+      }
+
+      if ($("#diag-vhdx-val")) $("#diag-vhdx-val").textContent = d.wsl_vhdx?.total_str || "0 MB";
+      if ($("#diag-vhdx-sub")) {
+        const names = d.wsl_vhdx?.names_preview || "Nenhum .vhdx";
+        $("#diag-vhdx-sub").textContent = `${d.wsl_vhdx?.count || 0} disco(s): ${names}`;
+        $("#diag-vhdx-sub").title = names;
+      }
+
+      const upCard = $("#diag-uptime-card");
+      const upVal = $("#diag-uptime-val");
+      const upSub = $("#diag-uptime-sub");
+      if (upVal && d.uptime) {
+        const warn = Boolean(d.uptime.needs_restart);
+        upVal.textContent = warn ? `⚠️ ${d.uptime.formatted}` : d.uptime.formatted;
+        if (upCard) {
+          upCard.classList.toggle("uptime-warn", warn);
+          upCard.title = d.uptime.warning_message || "";
+        }
+        if (upSub) {
+          upSub.textContent = warn ? "Acima de 7d • Reinício completo recomendado" : "Tempo de atividade saudável";
+        }
+      }
+    } catch {
+      // Silent retry on transient error
+    } finally {
+      if (refreshBtn) refreshBtn.disabled = false;
+    }
+  }
+
+  function renderTotalOptPhases(phases) {
+    const ul = $("#total-opt-phases");
+    if (!ul) return;
+    ul.innerHTML = "";
+    (phases || []).forEach((p) => {
+      const icon = p.status === "done" ? "✅" : p.status === "running" ? "⏳" : "○";
+      const li = document.createElement("li");
+      li.className = p.status || "pending";
+      li.innerHTML = `<span>${icon} ${p.label}</span><span class="phase-detail" title="${(p.detail || "").replace(/"/g, "&quot;")}">${p.detail || ""}</span>`;
+      ul.appendChild(li);
+    });
+  }
+
+  function pollTotalOptDefender(scanId) {
+    if (totalOptDefenderPollTimer) clearInterval(totalOptDefenderPollTimer);
+    if (!scanId) return;
+    totalOptDefenderPollTimer = setInterval(async () => {
+      try {
+        const st = await apiFetch(`/api/security/defender/scan/${scanId}`);
+        renderDefenderStatus(st);
+        const valEl = $("#tot-kpi-defender");
+        const subEl = $("#tot-kpi-defender-sub");
+        if (st.status === "running") {
+          if (valEl) valEl.textContent = `Escaneando (${st.elapsed_seconds}s)`;
+          if (subEl) subEl.textContent = st.target_label || "Windows Defender em 2º plano";
+        } else {
+          clearInterval(totalOptDefenderPollTimer);
+          totalOptDefenderPollTimer = null;
+          if (valEl) {
+            valEl.textContent =
+              st.verdict === "clean"
+                ? "✅ Limpo"
+                : st.verdict === "threat"
+                ? "⚠️ Ameaça!"
+                : "ℹ️ Erro/Indisp.";
+          }
+          if (subEl) subEl.textContent = st.message || "";
+        }
+      } catch {
+        clearInterval(totalOptDefenderPollTimer);
+        totalOptDefenderPollTimer = null;
+      }
+    }, 900);
+  }
+
+  function renderTotalOptSummary(res) {
+    const box = $("#total-opt-summary");
+    if (!box || !res) return;
+    box.classList.remove("hidden");
+
+    const meta = $("#total-summary-meta");
+    if (meta) {
+      meta.textContent = `Concluído às ${res.timestamp} • Itens 🔴 Vermelhos, IA/Dev e D:\\jogos ps4 100% preservados`;
+    }
+
+    if ($("#tot-kpi-ram")) {
+      $("#tot-kpi-ram").textContent = res.ram_freed_bytes > 0 ? `+${res.ram_freed_str}` : "0 MB";
+    }
+    if ($("#tot-kpi-ram-sub")) {
+      $("#tot-kpi-ram-sub").textContent = `RAM Livre: ${res.ram_available_before_gb} GB → ${res.ram_available_after_gb} GB (${res.ram_before_percent}% → ${res.ram_after_percent}%)`;
+    }
+    const wsEl = $("#tot-kpi-ram-ws");
+    if (wsEl) {
+      const parts = [];
+      if ((res.working_set_reduced_bytes || 0) > 0) {
+        parts.push(`Working set reduzido (estimado): ${res.working_set_reduced_str}`);
+      }
+      if (res.standby_list?.executed) parts.push("Standby List: OK");
+      if (parts.length > 0) {
+        wsEl.textContent = parts.join(" • ");
+        wsEl.classList.remove("hidden");
+      } else {
+        wsEl.classList.add("hidden");
+      }
+    }
+
+    if ($("#tot-kpi-disk")) $("#tot-kpi-disk").textContent = res.disk_freed_str || "0 MB";
+    if ($("#tot-kpi-disk-sub")) {
+      const greenTxt = res.green_trashed_count > 0 ? ` • ${res.green_trashed_count} 🟢 na Lixeira (${res.green_trashed_str})` : "";
+      $("#tot-kpi-disk-sub").textContent = `${formatNumber(res.files_removed)} itens limpos${greenTxt}`;
+    }
+
+    const def = res.defender || {};
+    if ($("#tot-kpi-defender")) {
+      $("#tot-kpi-defender").textContent =
+        def.status === "running"
+          ? "🛡️ Escaneando..."
+          : def.verdict === "clean"
+          ? "✅ Limpo"
+          : def.verdict === "threat"
+          ? "⚠️ Ameaça!"
+          : "ℹ️ Indisponível";
+    }
+    if ($("#tot-kpi-defender-sub")) {
+      $("#tot-kpi-defender-sub").textContent = def.message || "Windows Defender em segundo plano";
+    }
+    if (def.scan_id && def.status === "running") {
+      pollTotalOptDefender(def.scan_id);
+    }
+
+    // Show optional Restart Windows button only if Uptime >= 7 days
+    const restartWrap = $("#total-restart-wrap");
+    if (restartWrap) {
+      restartWrap.classList.toggle("hidden", !res.needs_restart);
+      $("#btn-total-restart-step1")?.classList.remove("hidden");
+      $("#total-restart-confirm")?.classList.add("hidden");
+      if (res.needs_restart && $("#btn-total-restart-step1")) {
+        $("#btn-total-restart-step1").textContent = `🔄 Reiniciar Windows Agora (${res.uptime_days}d ativo)`;
+      }
+    }
+
+    // Keep Undo button clearly updated with latest Recycle Bin entry
+    if (res.history) updateUndoButtonUI(res.history);
+    const undoBtn = $("#btn-total-undo-trash");
+    if (undoBtn) {
+      const latest = res.history?.latest_restorable;
+      undoBtn.textContent = latest
+        ? `↩️ Desfazer "${latest.name.length > 22 ? latest.name.slice(0, 21) + "…" : latest.name}" (Lixeira)`
+        : "↩️ Desfazer último envio / Abrir Lixeira";
+    }
+  }
+
+  async function runTotalOptimization() {
+    const btn = $("#btn-total-opt-run");
+    const prog = $("#total-opt-progress");
+    const summaryBox = $("#total-opt-summary");
+    if (!btn) return;
+
+    btn.disabled = true;
+    prog?.classList.remove("hidden");
+    summaryBox?.classList.add("hidden");
+    const compactVhdx = Boolean($("#chk-total-compact-vhdx")?.checked);
+    const defenderMode = $("#sel-total-defender-mode")?.value || "quick";
+
+    setSmartFooterState("running", "Otimização Total (1 Clique) em andamento...");
+
+    try {
+      const job = await apiFetch("/api/total-optimization/run", {
+        method: "POST",
+        body: JSON.stringify({ compact_vhdx: compactVhdx, defender_mode: defenderMode }),
+      });
+
+      renderTotalOptPhases(job.phases);
+      if ($("#total-opt-stage")) $("#total-opt-stage").textContent = job.current_phase;
+      if ($("#total-opt-pct")) $("#total-opt-pct").textContent = `${job.progress}%`;
+      if ($("#total-opt-bar")) $("#total-opt-bar").style.width = `${job.progress}%`;
+
+      if (totalOptPollTimer) clearInterval(totalOptPollTimer);
+      totalOptPollTimer = setInterval(async () => {
+        try {
+          const st = await apiFetch(`/api/total-optimization/status/${job.job_id}`);
+          renderTotalOptPhases(st.phases);
+          if ($("#total-opt-stage")) $("#total-opt-stage").textContent = st.current_phase;
+          if ($("#total-opt-pct")) $("#total-opt-pct").textContent = `${st.progress}%`;
+          if ($("#total-opt-bar")) $("#total-opt-bar").style.width = `${st.progress}%`;
+
+          if (st.status === "done") {
+            clearInterval(totalOptPollTimer);
+            totalOptPollTimer = null;
+            btn.disabled = false;
+            if (st.result) {
+              renderTotalOptSummary(st.result);
+              if (st.result.before_after) renderBeforeAfterMetrics(st.result.before_after);
+              setSmartFooterState(
+                "done",
+                `Otimização Total concluída • RAM Livre: ${st.result.ram_available_before_gb} → ${st.result.ram_available_after_gb} GB • ${st.result.disk_freed_str} limpos`
+              );
+              showToast(
+                `⚡ Otimização Total concluída! ${st.result.disk_freed_str} limpos • RAM Livre: ${st.result.ram_available_after_gb} GB`,
+                "success",
+                5500
+              );
+            }
+            pollTelemetry();
+            loadStartupDiagnostics();
+            loadDirectXCacheSize();
+          } else if (st.status === "error") {
+            clearInterval(totalOptPollTimer);
+            totalOptPollTimer = null;
+            btn.disabled = false;
+            setSmartFooterState("idle");
+            showToast(`Erro na Otimização Total: ${st.error}`, "error", 5500);
+          }
+        } catch {
+          clearInterval(totalOptPollTimer);
+          totalOptPollTimer = null;
+          btn.disabled = false;
+          setSmartFooterState("idle");
+        }
+      }, 450);
+    } catch (err) {
+      btn.disabled = false;
+      prog?.classList.add("hidden");
+      setSmartFooterState("idle");
+      showToast(`Erro ao iniciar Otimização Total: ${err.message}`, "error", 5000);
+    }
+  }
+
+  async function executeRestartWindows() {
+    const btn = $("#btn-total-restart-confirm");
+    if (btn) {
+      btn.disabled = true;
+      btn.textContent = "⏳ Reiniciando...";
+    }
+    try {
+      const res = await apiFetch("/api/system/restart-windows", {
+        method: "POST",
+        body: JSON.stringify({ confirm: true }),
+      });
+      showToast(`🔄 ${res.message}`, "warn", 6000);
+    } catch (err) {
+      showToast(`Erro ao reiniciar Windows: ${err.message}`, "error", 5000);
+      if (btn) {
+        btn.disabled = false;
+        btn.textContent = "⚠️ Confirmar Reinício em 5s";
+      }
+    }
+  }
+
   // Boot
   window.addEventListener("DOMContentLoaded", () => {
     bindEvents();
@@ -3214,6 +3962,8 @@
     checkOllamaStatus();
     refreshDeletionHistory();
     loadBeforeAfterMetrics();
+    loadDirectXCacheSize();
+    loadStartupDiagnostics();
     setTimeout(() => loadLatestAdvisor({ autoScanIfEmpty: true }), 1200);
     setInterval(pollTelemetry, 2000);
     setInterval(checkOllamaStatus, 20000);

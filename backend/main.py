@@ -46,6 +46,7 @@ from backend.ai_diagnostics import (
     analyze_path_with_ai,
     diagnose_bottleneck_with_ai,
     duplicate_scanner,
+    get_ollama_ram_usage,
     get_ollama_status,
 )
 from backend.kernel_storage import (
@@ -67,6 +68,20 @@ from backend.system_extras import (
     inspect_orphan_dev_caches_dry_run,
     list_startup_items,
     toggle_startup_item,
+)
+from backend.security_gaming import (
+    clean_directx_shader_cache_safe,
+    defender_manager,
+    find_mpcmdrun_exe,
+    inspect_suspicious_high_usage_processes,
+    list_recent_downloads,
+    measure_directx_shader_cache,
+    move_download_to_trash,
+    terminate_process_manual,
+)
+from backend.total_optimizer import (
+    collect_startup_diagnostics,
+    total_opt_manager,
 )
 
 try:
@@ -467,6 +482,8 @@ kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
 psapi = ctypes.WinDLL("psapi", use_last_error=True)
 shell32 = ctypes.WinDLL("shell32", use_last_error=True)
 user32 = ctypes.WinDLL("user32", use_last_error=True)
+advapi32 = ctypes.WinDLL("advapi32", use_last_error=True)
+ntdll = ctypes.WinDLL("ntdll", use_last_error=True)
 try:
     dwmapi = ctypes.WinDLL("dwmapi", use_last_error=True)
 except OSError:
@@ -475,6 +492,46 @@ except OSError:
 PROCESS_QUERY_INFORMATION = 0x0400
 PROCESS_QUERY_LIMITED_INFORMATION = 0x1000
 PROCESS_SET_QUOTA = 0x0100
+TOKEN_ADJUST_PRIVILEGES = 0x0020
+TOKEN_QUERY = 0x0008
+SE_PRIVILEGE_ENABLED = 0x00000002
+SYSTEM_MEMORY_LIST_INFORMATION = 80  # 0x50
+MEMORY_PURGE_STANDBY_LIST = 4
+
+
+class LUID(ctypes.Structure):
+    _fields_ = [("LowPart", wintypes.DWORD), ("HighPart", wintypes.LONG)]
+
+
+class LUID_AND_ATTRIBUTES(ctypes.Structure):
+    _fields_ = [("Luid", LUID), ("Attributes", wintypes.DWORD)]
+
+
+class TOKEN_PRIVILEGES(ctypes.Structure):
+    _fields_ = [("PrivilegeCount", wintypes.DWORD), ("Privileges", LUID_AND_ATTRIBUTES * 1)]
+
+
+kernel32.GetCurrentProcess.argtypes = []
+kernel32.GetCurrentProcess.restype = wintypes.HANDLE
+
+advapi32.OpenProcessToken.argtypes = [wintypes.HANDLE, wintypes.DWORD, ctypes.POINTER(wintypes.HANDLE)]
+advapi32.OpenProcessToken.restype = wintypes.BOOL
+
+advapi32.LookupPrivilegeValueW.argtypes = [wintypes.LPCWSTR, wintypes.LPCWSTR, ctypes.POINTER(LUID)]
+advapi32.LookupPrivilegeValueW.restype = wintypes.BOOL
+
+advapi32.AdjustTokenPrivileges.argtypes = [
+    wintypes.HANDLE,
+    wintypes.BOOL,
+    ctypes.POINTER(TOKEN_PRIVILEGES),
+    wintypes.DWORD,
+    ctypes.c_void_p,
+    ctypes.c_void_p,
+]
+advapi32.AdjustTokenPrivileges.restype = wintypes.BOOL
+
+ntdll.NtSetSystemInformation.argtypes = [wintypes.ULONG, ctypes.c_void_p, wintypes.ULONG]
+ntdll.NtSetSystemInformation.restype = ctypes.c_long
 
 kernel32.OpenProcess.argtypes = [wintypes.DWORD, wintypes.BOOL, wintypes.DWORD]
 kernel32.OpenProcess.restype = wintypes.HANDLE
@@ -639,16 +696,107 @@ def empty_recycle_bin_native() -> Tuple[int, int, bool]:
     return freed_bytes, removed_items, success
 
 
+def _enable_win32_privilege(privilege_name: str) -> bool:
+    """Enables a Windows token privilege (e.g. SeProfileSingleProcessPrivilege) on the current process."""
+    token_handle = wintypes.HANDLE()
+    if not advapi32.OpenProcessToken(
+        kernel32.GetCurrentProcess(),
+        TOKEN_ADJUST_PRIVILEGES | TOKEN_QUERY,
+        ctypes.byref(token_handle),
+    ):
+        return False
+    try:
+        luid = LUID()
+        if not advapi32.LookupPrivilegeValueW(None, privilege_name, ctypes.byref(luid)):
+            return False
+        tp = TOKEN_PRIVILEGES()
+        tp.PrivilegeCount = 1
+        tp.Privileges[0].Luid = luid
+        tp.Privileges[0].Attributes = SE_PRIVILEGE_ENABLED
+        ctypes.set_last_error(0)
+        ok = advapi32.AdjustTokenPrivileges(token_handle, False, ctypes.byref(tp), 0, None, None)
+        err = ctypes.get_last_error()
+        # ERROR_NOT_ALL_ASSIGNED = 1300
+        return bool(ok) and err == 0
+    finally:
+        kernel32.CloseHandle(token_handle)
+
+
+def purge_standby_list_native() -> Dict[str, Any]:
+    """
+    Flushes the Windows Standby Memory List via native ntdll.NtSetSystemInformation
+    (SystemMemoryListInformation = 80, MemoryPurgeStandbyList = 4).
+    Requires Administrator + SeProfileSingleProcessPrivilege.
+    """
+    mem_before = psutil.virtual_memory()
+    avail_before_gb = round(mem_before.available / (1024 ** 3), 2)
+
+    if not is_admin():
+        return {
+            "executed": False,
+            "privilege_enabled": False,
+            "status_nt": -1,
+            "ram_available_before_gb": avail_before_gb,
+            "ram_available_after_gb": avail_before_gb,
+            "ram_freed_bytes": 0,
+            "ram_freed_mb": 0.0,
+            "message": "Standby List ignorada: execute o AeroDisk Radar como Administrador.",
+        }
+
+    priv_ok = _enable_win32_privilege("SeProfileSingleProcessPrivilege")
+    if not priv_ok:
+        return {
+            "executed": False,
+            "privilege_enabled": False,
+            "status_nt": -1,
+            "ram_available_before_gb": avail_before_gb,
+            "ram_available_after_gb": avail_before_gb,
+            "ram_freed_bytes": 0,
+            "ram_freed_mb": 0.0,
+            "message": "Não foi possível habilitar SeProfileSingleProcessPrivilege para limpar Standby List.",
+        }
+
+    command = ctypes.c_int(MEMORY_PURGE_STANDBY_LIST)
+    nt_status = int(
+        ntdll.NtSetSystemInformation(
+            wintypes.ULONG(SYSTEM_MEMORY_LIST_INFORMATION),
+            ctypes.byref(command),
+            wintypes.ULONG(ctypes.sizeof(command)),
+        )
+    )
+    time.sleep(0.12)
+    mem_after = psutil.virtual_memory()
+    avail_after_gb = round(mem_after.available / (1024 ** 3), 2)
+    freed_bytes = max(0, mem_after.available - mem_before.available)
+    success = nt_status == 0
+
+    return {
+        "executed": success,
+        "privilege_enabled": True,
+        "status_nt": nt_status,
+        "ram_available_before_gb": avail_before_gb,
+        "ram_available_after_gb": avail_after_gb,
+        "ram_freed_bytes": freed_bytes,
+        "ram_freed_mb": round(freed_bytes / (1024 ** 2), 1),
+        "message": (
+            f"Standby List purgada via NtSetSystemInformation (+{round(freed_bytes / (1024 ** 2), 1)} MB reais livres)."
+            if success
+            else f"NtSetSystemInformation retornou status 0x{nt_status & 0xFFFFFFFF:08X}."
+        ),
+    }
+
+
 def empty_working_sets_native(exclude_pids: Optional[Set[int]] = None) -> Dict[str, Any]:
     """
-    Trims standby/inactive Working Sets via psapi.dll -> EmptyWorkingSet without
+    Trims inactive Working Sets via psapi.dll -> EmptyWorkingSet without
     closing any open application or local dev/AI server.
     NEVER trims:
     - The active foreground window & its process tree (GetForegroundWindow)
     - Permanent AI / Docker / Dev / Windows Core whitelists (ollama.exe, Docker Desktop.exe,
       vmmem, Code.exe, Antigravity.exe, node.exe, python.exe, etc.)
     - User-whitelisted applications
-    Always reports exact RAM Livre Antes vs. RAM Livre Depois.
+    Reports exact real available RAM delta + secondary estimated Working Set delta
+    and Top 5 processes with largest Working Set reduction.
     """
     fg_pids = get_foreground_window_tree_pids()
     exclude = (exclude_pids or set()) | fg_pids
@@ -663,11 +811,13 @@ def empty_working_sets_native(exclude_pids: Optional[Set[int]] = None) -> Dict[s
     trimmed_count = 0
     skipped_protected = 0
     estimated_rss_delta = 0
+    proc_reductions: Dict[str, Dict[str, Any]] = {}
 
     for proc in psutil.process_iter(["pid", "name", "memory_info"]):
         try:
             pid = proc.info["pid"]
-            pname_l = (proc.info.get("name") or "").lower()
+            raw_name = (proc.info.get("name") or "").strip()
+            pname_l = raw_name.lower()
             if pid <= 4 or pid in exclude or pname_l in protected_exes:
                 skipped_protected += 1
                 continue
@@ -699,7 +849,18 @@ def empty_working_sets_native(exclude_pids: Optional[Set[int]] = None) -> Dict[s
                     try:
                         rss_after = proc.memory_info().rss
                         if rss_before > rss_after:
-                            estimated_rss_delta += rss_before - rss_after
+                            delta = rss_before - rss_after
+                            estimated_rss_delta += delta
+                            entry = proc_reductions.get(pname_l)
+                            if entry is None:
+                                proc_reductions[pname_l] = {
+                                    "name": raw_name or pname_l,
+                                    "instances": 1,
+                                    "reduced_bytes": delta,
+                                }
+                            else:
+                                entry["instances"] += 1
+                                entry["reduced_bytes"] += delta
                     except (psutil.NoSuchProcess, psutil.AccessDenied):
                         pass
             finally:
@@ -710,22 +871,30 @@ def empty_working_sets_native(exclude_pids: Optional[Set[int]] = None) -> Dict[s
     time.sleep(0.15)
     mem_after = psutil.virtual_memory()
     avail_after_gb = round(mem_after.available / (1024 ** 3), 2)
-    system_ram_delta = max(0, mem_after.available - mem_before.available)
-    used_delta = max(0, mem_before.used - mem_after.used)
-    effective_freed = max(system_ram_delta, used_delta, estimated_rss_delta)
+    real_avail_delta = max(0, mem_after.available - mem_before.available)
+
+    top_trimmed = sorted(
+        proc_reductions.values(),
+        key=lambda x: x["reduced_bytes"],
+        reverse=True,
+    )[:5]
+    for item in top_trimmed:
+        item["reduced_mb"] = round(item["reduced_bytes"] / (1024 * 1024), 1)
 
     return {
         "trimmed_processes": trimmed_count,
         "skipped_protected_processes": skipped_protected,
         "foreground_pids_protected": len(fg_pids),
-        "system_ram_freed_bytes": max(system_ram_delta, used_delta),
+        "system_ram_freed_bytes": real_avail_delta,
+        "working_set_reduced_bytes": estimated_rss_delta,
         "working_set_freed_bytes": estimated_rss_delta,
-        "effective_freed_bytes": effective_freed,
+        "effective_freed_bytes": real_avail_delta,
+        "top_trimmed_processes": top_trimmed,
         "ram_before_percent": round(mem_before.percent, 1),
         "ram_after_percent": round(mem_after.percent, 1),
         "ram_available_before_gb": avail_before_gb,
         "ram_available_after_gb": avail_after_gb,
-        "ram_available_delta_gb": round(avail_after_gb - avail_before_gb, 2),
+        "ram_available_delta_gb": round((mem_after.available - mem_before.available) / (1024 ** 3), 2),
     }
 
 
@@ -2549,6 +2718,7 @@ APP_BOOT_TIME = psutil.boot_time()
 class DarGeralRequest(BaseModel):
     clean_processes: bool = True
     clean_ram: bool = True
+    purge_standby_list: bool = True
     clean_junk: bool = True
     clean_dev_orphan_caches: bool = False
     enable_turbo: bool = False
@@ -2630,13 +2800,14 @@ def api_telemetry() -> Dict[str, Any]:
         "turbo": get_turbo_status(),
         "ram_autopilot": ram_watchdog.get_status(),
         "active_downloads": detect_active_downloads(),
+        "ollama_ram": get_ollama_ram_usage(),
     }
 
 
-def capture_system_metrics_snapshot() -> Dict[str, Any]:
+def capture_system_metrics_snapshot(vm_override: Optional[Any] = None) -> Dict[str, Any]:
     """Captures persistent Before/After telemetry: SSD C: free, Available RAM, Boot Time, Enabled Startup Apps."""
     c_usage = psutil.disk_usage("C:\\")
-    vm = psutil.virtual_memory()
+    vm = vm_override if vm_override is not None else psutil.virtual_memory()
     boot_info = get_last_boot_info()
     startup_info = list_startup_items()
     return {
@@ -2651,9 +2822,12 @@ def capture_system_metrics_snapshot() -> Dict[str, Any]:
     }
 
 
-def get_before_after_metrics(update_current: bool = True) -> Dict[str, Any]:
+def get_before_after_metrics(
+    update_current: bool = True,
+    vm_override: Optional[Any] = None,
+) -> Dict[str, Any]:
     mc = config_mgr.data.setdefault("metrics_comparison", {})
-    current = capture_system_metrics_snapshot()
+    current = capture_system_metrics_snapshot(vm_override=vm_override)
     if not mc.get("baseline"):
         mc["baseline"] = dict(current)
         mc["latest"] = dict(current)
@@ -2663,6 +2837,7 @@ def get_before_after_metrics(update_current: bool = True) -> Dict[str, Any]:
         config_mgr.save()
 
     baseline = mc["baseline"]
+    last_clean = config_mgr.data.get("last_clean") or {}
     return {
         "baseline": baseline,
         "current": current,
@@ -2670,6 +2845,11 @@ def get_before_after_metrics(update_current: bool = True) -> Dict[str, Any]:
             "ssd_c_free_gb": round(current["ssd_c_free_gb"] - float(baseline.get("ssd_c_free_gb", current["ssd_c_free_gb"])), 2),
             "ram_available_gb": round(current["ram_available_gb"] - float(baseline.get("ram_available_gb", current["ram_available_gb"])), 2),
             "startup_enabled_count": current["startup_enabled_count"] - int(baseline.get("startup_enabled_count", current["startup_enabled_count"])),
+        },
+        "last_restore_point": {
+            "created": bool(last_clean.get("restore_point_created", False)),
+            "name": last_clean.get("restore_point_name") or "AeroDisk Radar Backup",
+            "timestamp": last_clean.get("timestamp"),
         },
         "weekly_schedule": get_weekly_schedule_status(),
     }
@@ -2703,6 +2883,7 @@ def api_dar_geral(req: DarGeralRequest) -> Dict[str, Any]:
             junk_preview["breakdown"].extend(dev_preview["breakdown"])
 
         est_ram_bytes = proc_scan["estimated_ram_bytes"]
+        junk_preview["breakdown"].sort(key=lambda x: x.get("bytes_freed", 0), reverse=True)
         elapsed = round(time.time() - started, 2)
         return {
             "dry_run": True,
@@ -2715,9 +2896,22 @@ def api_dar_geral(req: DarGeralRequest) -> Dict[str, Any]:
             "visible_windows_protected": proc_scan["visible_windows_protected"],
             "active_downloads_detected": proc_scan["active_downloads_detected"],
             "ram_trimmed_processes": 0,
+            "top_trimmed_processes": [],
+            "standby_list": {
+                "executed": False,
+                "message": (
+                    "Simulação (Dry-Run): Standby List seria purgada via NtSetSystemInformation."
+                    if req.purge_standby_list
+                    else "Limpeza da Standby List desativada."
+                ),
+            },
             "ram_freed_bytes": est_ram_bytes,
             "ram_freed_gb": round(est_ram_bytes / (1024 ** 3), 2),
             "ram_freed_mb": round(est_ram_bytes / (1024 ** 2), 1),
+            "ram_available_delta_gb": round(est_ram_bytes / (1024 ** 3), 2),
+            "working_set_reduced_bytes": 0,
+            "working_set_reduced_mb": 0.0,
+            "working_set_reduced_gb": 0.0,
             "ram_before_percent": round(ram_before.percent, 1),
             "ram_after_percent": round(ram_before.percent, 1),
             "ram_available_before_gb": ram_avail_before_gb,
@@ -2759,6 +2953,10 @@ def api_dar_geral(req: DarGeralRequest) -> Dict[str, Any]:
 
     restore_point = create_restore_point_safe("AeroDisk Radar Backup")
 
+    # Unified single real system memory snapshot immediately BEFORE cleanup actions
+    ram_before = psutil.virtual_memory()
+    ram_avail_before_gb = round(ram_before.available / (1024 ** 3), 2)
+
     proc_report: Dict[str, Any] = {
         "closed_count": 0,
         "closed_processes": [],
@@ -2768,9 +2966,17 @@ def api_dar_geral(req: DarGeralRequest) -> Dict[str, Any]:
     }
     ram_report: Dict[str, Any] = {
         "trimmed_processes": 0,
-        "effective_freed_bytes": 0,
+        "working_set_reduced_bytes": 0,
+        "top_trimmed_processes": [],
         "ram_available_before_gb": ram_avail_before_gb,
         "ram_available_after_gb": ram_avail_before_gb,
+    }
+    standby_report: Dict[str, Any] = {
+        "executed": False,
+        "privilege_enabled": False,
+        "ram_freed_bytes": 0,
+        "ram_freed_mb": 0.0,
+        "message": "Limpeza da Standby List desativada.",
     }
     junk_report: Dict[str, Any] = {
         "total_bytes_freed": 0,
@@ -2789,6 +2995,9 @@ def api_dar_geral(req: DarGeralRequest) -> Dict[str, Any]:
     if req.clean_ram:
         ram_report = empty_working_sets_native(exclude_pids={os.getpid()})
 
+    if req.purge_standby_list:
+        standby_report = purge_standby_list_native()
+
     if req.clean_junk:
         junk_report = clean_system_junk()
 
@@ -2802,13 +3011,16 @@ def api_dar_geral(req: DarGeralRequest) -> Dict[str, Any]:
     if req.enable_turbo:
         turbo_report = set_turbo_mode(True)
 
+    # Sort junk breakdown descending by bytes freed so Recycle Bin & largest items are immediately visible
+    junk_report["breakdown"].sort(key=lambda x: x.get("bytes_freed", 0), reverse=True)
+
+    # Unified single real system memory snapshot immediately AFTER cleanup actions
+    time.sleep(0.15)
     ram_after = psutil.virtual_memory()
     ram_avail_after_gb = round(ram_after.available / (1024 ** 3), 2)
-    system_ram_delta = max(0, ram_before.used - ram_after.used, ram_after.available - ram_before.available)
-    total_ram_freed_bytes = max(
-        system_ram_delta,
-        proc_report["freed_ram_bytes"] + ram_report["effective_freed_bytes"],
-    )
+    real_avail_delta_bytes = ram_after.available - ram_before.available
+    real_ram_freed_bytes = max(0, real_avail_delta_bytes)
+    working_set_reduced_bytes = int(ram_report.get("working_set_reduced_bytes", 0))
     elapsed = round(time.time() - started, 2)
 
     summary = {
@@ -2822,9 +3034,15 @@ def api_dar_geral(req: DarGeralRequest) -> Dict[str, Any]:
         "visible_windows_protected": proc_report["visible_windows_protected"],
         "active_downloads_detected": proc_report["active_downloads_detected"],
         "ram_trimmed_processes": ram_report["trimmed_processes"],
-        "ram_freed_bytes": total_ram_freed_bytes,
-        "ram_freed_gb": round(total_ram_freed_bytes / (1024 ** 3), 2),
-        "ram_freed_mb": round(total_ram_freed_bytes / (1024 ** 2), 1),
+        "top_trimmed_processes": ram_report.get("top_trimmed_processes", []),
+        "standby_list": standby_report,
+        "ram_freed_bytes": real_ram_freed_bytes,
+        "ram_freed_gb": round(real_ram_freed_bytes / (1024 ** 3), 2),
+        "ram_freed_mb": round(real_ram_freed_bytes / (1024 ** 2), 1),
+        "ram_available_delta_gb": round(real_avail_delta_bytes / (1024 ** 3), 2),
+        "working_set_reduced_bytes": working_set_reduced_bytes,
+        "working_set_reduced_mb": round(working_set_reduced_bytes / (1024 ** 2), 1),
+        "working_set_reduced_gb": round(working_set_reduced_bytes / (1024 ** 3), 2),
         "ram_before_percent": round(ram_before.percent, 1),
         "ram_after_percent": round(ram_after.percent, 1),
         "ram_available_before_gb": ram_avail_before_gb,
@@ -2842,9 +3060,11 @@ def api_dar_geral(req: DarGeralRequest) -> Dict[str, Any]:
         "processes_closed_count": summary["processes_closed_count"],
         "ram_freed_gb": summary["ram_freed_gb"],
         "junk_removed_gb": summary["junk_removed_gb"],
+        "restore_point_created": bool(restore_point.get("created", False)),
+        "restore_point_name": "AeroDisk Radar Backup",
     }
     config_mgr.save()
-    summary["before_after"] = get_before_after_metrics(update_current=True)
+    summary["before_after"] = get_before_after_metrics(update_current=True, vm_override=ram_after)
     return summary
 
 
@@ -3163,20 +3383,23 @@ def api_ai_relieve_bottleneck(req: RelieveBottleneckRequest) -> Dict[str, Any]:
         wsearch_paused = code == 0 or not is_service_running("WSearch")
 
     ram_after = psutil.virtual_memory()
-    effective_freed = max(
-        max(0, ram_before.used - ram_after.used),
-        freed_proc_bytes + ram_trim["effective_freed_bytes"],
-    )
+    real_ram_freed = max(0, ram_after.available - ram_before.available)
+    ws_reduced = int(ram_trim.get("working_set_reduced_bytes", 0))
 
     return {
         "ok": True,
         "closed_count": len(closed),
         "closed_processes": closed,
         "trimmed_processes": ram_trim["trimmed_processes"],
+        "top_trimmed_processes": ram_trim.get("top_trimmed_processes", []),
         "wsearch_paused": wsearch_paused,
-        "ram_freed_bytes": effective_freed,
-        "ram_freed_mb": round(effective_freed / (1024 ** 2), 1),
-        "ram_freed_gb": round(effective_freed / (1024 ** 3), 2),
+        "ram_freed_bytes": real_ram_freed,
+        "ram_freed_mb": round(real_ram_freed / (1024 ** 2), 1),
+        "ram_freed_gb": round(real_ram_freed / (1024 ** 3), 2),
+        "working_set_reduced_bytes": ws_reduced,
+        "working_set_reduced_mb": round(ws_reduced / (1024 ** 2), 1),
+        "ram_available_before_gb": round(ram_before.available / (1024 ** 3), 2),
+        "ram_available_after_gb": round(ram_after.available / (1024 ** 3), 2),
         "ram_before_percent": round(ram_before.percent, 1),
         "ram_after_percent": round(ram_after.percent, 1),
     }
@@ -3531,6 +3754,293 @@ def api_set_weekly_schedule(req: WeeklyScheduleRequest) -> Dict[str, Any]:
         return set_weekly_schedule(req.enabled, RUNTIME_DIR)
     except Exception as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+# =============================================================================
+# SECURITY LAYER (WINDOWS DEFENDER, DOWNLOADS INSPECTOR, PROCESS ALERTS) & GAMING/AI BOOST
+# =============================================================================
+
+
+class DefenderScanRequest(BaseModel):
+    mode: str = Field("quick", pattern="^(quick|downloads|file)$")
+    path: Optional[str] = None
+
+
+class DownloadTrashRequest(BaseModel):
+    path: str = Field(..., min_length=3)
+
+
+class ManualProcessTerminateRequest(BaseModel):
+    pid: int = Field(..., gt=4)
+
+
+class GamingPrepareRequest(BaseModel):
+    clean_dx_cache: bool = False
+
+
+@app.get("/api/security/defender/status")
+def api_defender_status() -> Dict[str, Any]:
+    mp_path = find_mpcmdrun_exe()
+    latest = defender_manager.get_latest_job()
+    return {
+        "available": True,
+        "engine": "MpCmdRun.exe" if mp_path else "Start-MpScan (PowerShell)",
+        "mpcmdrun_found": bool(mp_path),
+        "latest": latest.to_dict() if latest else None,
+    }
+
+
+@app.post("/api/security/defender/scan")
+def api_defender_start_scan(req: DefenderScanRequest) -> Dict[str, Any]:
+    try:
+        job = defender_manager.start_scan(mode=req.mode, target_path=req.path)
+        return job.to_dict()
+    except FileNotFoundError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except Exception as exc:
+        raise HTTPException(status_code=500, detail=f"Falha ao iniciar Windows Defender: {exc}") from exc
+
+
+@app.get("/api/security/defender/scan/{scan_id}")
+def api_defender_scan_status(scan_id: str) -> Dict[str, Any]:
+    job = defender_manager.get_job(scan_id)
+    if job is None:
+        raise HTTPException(status_code=404, detail="Scan do Windows Defender não encontrado.")
+    return job.to_dict()
+
+
+@app.get("/api/security/downloads")
+def api_security_recent_downloads(limit: int = Query(15, ge=1, le=50)) -> Dict[str, Any]:
+    try:
+        return list_recent_downloads(limit=limit)
+    except Exception as exc:
+        raise HTTPException(status_code=500, detail=f"Erro ao listar Downloads recentes: {exc}") from exc
+
+
+@app.post("/api/security/downloads/trash")
+def api_security_download_trash(req: DownloadTrashRequest) -> Dict[str, Any]:
+    try:
+        res = move_download_to_trash(req.path)
+        history_mgr.record(
+            path=res["path"],
+            is_dir=False,
+            size_bytes=int(res.get("size_bytes", 0)),
+            method="recycle_bin",
+            source="downloads_inspector",
+        )
+        res["downloads"] = list_recent_downloads(limit=15)
+        res["history"] = history_mgr.get_summary()
+        return res
+    except PermissionError as exc:
+        raise HTTPException(status_code=403, detail=str(exc)) from exc
+    except FileNotFoundError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except Exception as exc:
+        raise HTTPException(status_code=500, detail=f"Erro ao mover para a Lixeira: {exc}") from exc
+
+
+@app.get("/api/security/processes/alerts")
+def api_security_process_alerts() -> Dict[str, Any]:
+    try:
+        protected = config_mgr.get_all_protected_exes()
+        return inspect_suspicious_high_usage_processes(protected_exes=protected, limit=12)
+    except Exception as exc:
+        raise HTTPException(status_code=500, detail=f"Erro ao inspecionar processos: {exc}") from exc
+
+
+@app.post("/api/security/processes/terminate")
+def api_security_terminate_process(req: ManualProcessTerminateRequest) -> Dict[str, Any]:
+    try:
+        # Strictly enforce permanent AI/Dev/Windows Core shield
+        protected = ALL_PERMANENT_PROTECTED
+        res = terminate_process_manual(pid=req.pid, protected_exes=protected)
+        return res
+    except PermissionError as exc:
+        raise HTTPException(status_code=403, detail=str(exc)) from exc
+    except FileNotFoundError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except Exception as exc:
+        raise HTTPException(status_code=500, detail=f"Erro ao encerrar processo: {exc}") from exc
+
+
+@app.get("/api/gaming/dx-cache")
+def api_gaming_dx_cache() -> Dict[str, Any]:
+    try:
+        return measure_directx_shader_cache()
+    except Exception as exc:
+        raise HTTPException(status_code=500, detail=f"Erro ao medir DirectX Shader Cache: {exc}") from exc
+
+
+@app.post("/api/gaming/prepare")
+def api_gaming_prepare(req: GamingPrepareRequest) -> Dict[str, Any]:
+    """
+    Quick Boost for Gaming & Local AI:
+    1. Single real RAM snapshot before
+    2. EmptyWorkingSet (preserving AI/Dev & foreground window)
+    3. Real Standby List purge (NtSetSystemInformation)
+    4. Optional safe DirectX Shader Cache cleanup (never touches saves or D:\\jogos ps4)
+    5. Single real RAM snapshot after
+    """
+    started = time.time()
+    ram_before = psutil.virtual_memory()
+    avail_before_gb = round(ram_before.available / (1024 ** 3), 2)
+
+    ws_report = empty_working_sets_native(exclude_pids={os.getpid()})
+    sb_report = purge_standby_list_native()
+
+    dx_report: Dict[str, Any] = {
+        "cleaned": False,
+        "freed_bytes": 0,
+        "freed_mb": 0.0,
+        "freed_str": "0 MB",
+        "files_removed": 0,
+    }
+    if req.clean_dx_cache:
+        dx_clean = clean_directx_shader_cache_safe()
+        dx_report = {"cleaned": True, **dx_clean}
+
+    time.sleep(0.15)
+    ram_after = psutil.virtual_memory()
+    avail_after_gb = round(ram_after.available / (1024 ** 3), 2)
+    real_freed_bytes = max(0, ram_after.available - ram_before.available)
+    real_freed_gb = round(real_freed_bytes / (1024 ** 3), 2)
+    real_freed_mb = round(real_freed_bytes / (1024 ** 2), 1)
+    ws_est_bytes = int(ws_report.get("working_set_reduced_bytes", 0))
+
+    gain_txt = f"+{real_freed_gb:.2f} GB" if real_freed_gb >= 1.0 else f"+{real_freed_mb:.0f} MB"
+    dx_part = f" • DirectX Cache: {dx_report['freed_str']} limpos" if dx_report["cleaned"] else ""
+    sb_part = " • Standby List OK" if sb_report.get("executed") else ""
+    summary_line = f"🎮 RAM Livre pronta para Jogo/IA: {avail_after_gb:.2f} GB ({gain_txt} reais{sb_part}{dx_part})"
+
+    before_after = get_before_after_metrics(update_current=True, vm_override=ram_after)
+    return {
+        "ok": True,
+        "elapsed_seconds": round(time.time() - started, 2),
+        "ram_available_before_gb": avail_before_gb,
+        "ram_available_after_gb": avail_after_gb,
+        "ram_freed_bytes": real_freed_bytes,
+        "ram_freed_gb": real_freed_gb,
+        "ram_freed_mb": real_freed_mb,
+        "working_set_reduced_bytes": ws_est_bytes,
+        "trimmed_processes": ws_report.get("trimmed_processes", 0),
+        "standby_list": sb_report,
+        "dx_cache": dx_report,
+        "dx_cache_remaining": measure_directx_shader_cache(),
+        "summary_line": summary_line,
+        "before_after": before_after,
+    }
+
+
+# =============================================================================
+# UNIFIED 1-CLICK TOTAL OPTIMIZATION & STARTUP DIAGNOSTICS
+# =============================================================================
+
+
+class TotalOptRunRequest(BaseModel):
+    compact_vhdx: bool = False
+    defender_mode: str = Field("quick", pattern="^(quick|downloads)$")
+
+
+class RestartWindowsRequest(BaseModel):
+    confirm: bool = Field(..., description="Deve ser true para confirmar reinício completo do Windows.")
+
+
+@app.get("/api/total-optimization/diagnostics")
+def api_total_opt_diagnostics() -> Dict[str, Any]:
+    try:
+        def _advisor_latest() -> Optional[Dict[str, Any]]:
+            job = advisor_engine.get_latest_job()
+            return job.to_dict() if job else None
+
+        return collect_startup_diagnostics(
+            boot_time=APP_BOOT_TIME,
+            preview_junk_fn=preview_system_junk_dry_run,
+            preview_dev_caches_fn=inspect_orphan_dev_caches_dry_run,
+            advisor_latest_fn=_advisor_latest,
+        )
+    except Exception as exc:
+        raise HTTPException(status_code=500, detail=f"Erro no diagnóstico inicial: {exc}") from exc
+
+
+@app.post("/api/total-optimization/run")
+def api_total_opt_run(req: TotalOptRunRequest) -> Dict[str, Any]:
+    try:
+        def _get_green_advisor_paths() -> List[str]:
+            latest = advisor_engine.get_latest_job()
+            if latest is None:
+                return []
+            with latest._lock:
+                return [
+                    c["path"]
+                    for c in latest.cards
+                    if c.get("priority") == "green"
+                    and c.get("recommended_action", "delete") == "delete"
+                    and c.get("can_delete", True)
+                    and not c.get("os_locked", False)
+                ]
+
+        def _record_trash(path: str, size_bytes: int, source: str) -> None:
+            history_mgr.record(
+                path=path,
+                is_dir=False,
+                size_bytes=size_bytes,
+                method="recycle_bin",
+                source=source,
+            )
+
+        def _save_last_clean(info: Dict[str, Any]) -> None:
+            config_mgr.data["last_clean"] = info
+            config_mgr.save()
+
+        job = total_opt_manager.start_run(
+            compact_vhdx=req.compact_vhdx,
+            defender_mode=req.defender_mode,
+            boot_time=APP_BOOT_TIME,
+            clean_junk_fn=clean_system_junk,
+            clean_dev_caches_fn=clean_orphan_dev_caches,
+            empty_ws_fn=lambda: empty_working_sets_native(exclude_pids={os.getpid()}),
+            purge_standby_fn=purge_standby_list_native,
+            get_green_advisor_paths_fn=_get_green_advisor_paths,
+            safe_trash_path_fn=lambda p: delete_path_permanently(p, use_trash=True, source="total_opt_green"),
+            record_trash_fn=_record_trash,
+            get_before_after_fn=lambda vm: get_before_after_metrics(update_current=True, vm_override=vm),
+            get_history_fn=history_mgr.get_summary,
+            save_last_clean_fn=_save_last_clean,
+        )
+        return job.to_dict()
+    except Exception as exc:
+        raise HTTPException(status_code=500, detail=f"Erro ao iniciar Otimização Total: {exc}") from exc
+
+
+@app.get("/api/total-optimization/status/{job_id}")
+def api_total_opt_status(job_id: str) -> Dict[str, Any]:
+    job = total_opt_manager.get_job(job_id)
+    if job is None:
+        raise HTTPException(status_code=404, detail="Job de Otimização Total não encontrado.")
+    return job.to_dict()
+
+
+@app.post("/api/system/restart-windows")
+def api_restart_windows(req: RestartWindowsRequest) -> Dict[str, Any]:
+    if not req.confirm:
+        raise HTTPException(status_code=400, detail="Confirmação explícita obrigatória para reiniciar o Windows.")
+    code, _, err = _run_hidden(
+        [
+            "shutdown",
+            "/r",
+            "/t",
+            "5",
+            "/c",
+            "AeroDisk Radar: Reinício completo do Windows para limpar kernel e drivers.",
+        ],
+        timeout=8,
+    )
+    if code != 0:
+        raise HTTPException(status_code=500, detail=f"Não foi possível agendar reinício do Windows: {err or 'erro desconhecido'}")
+    return {
+        "ok": True,
+        "message": "Reinício completo do Windows agendado em 5 segundos (salve trabalhos abertos).",
+    }
 
 
 # =============================================================================

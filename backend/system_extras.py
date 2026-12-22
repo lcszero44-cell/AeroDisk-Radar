@@ -71,7 +71,8 @@ class RamAutoPilotWatchdog:
         avail_before_gb = round(vm_before.available / (1024 ** 3), 2)
         res = self._trim_fn()
         vm_after = psutil.virtual_memory()
-        freed_bytes = int(res.get("effective_freed_bytes", 0))
+        freed_bytes = int(res.get("system_ram_freed_bytes", max(0, vm_after.available - vm_before.available)))
+        ws_reduced_bytes = int(res.get("working_set_reduced_bytes", res.get("working_set_freed_bytes", 0)))
         ram_after_pct = float(res.get("ram_after_percent", vm_after.percent))
         avail_after_gb = float(res.get("ram_available_after_gb", round(vm_after.available / (1024 ** 3), 2)))
         avail_before_gb = float(res.get("ram_available_before_gb", avail_before_gb))
@@ -79,6 +80,7 @@ class RamAutoPilotWatchdog:
         now_str = datetime.now().strftime("%H:%M:%S")
         freed_mb = round(freed_bytes / (1024 * 1024), 1)
         freed_gb = round(freed_bytes / (1024 ** 3), 2)
+        ws_mb = round(ws_reduced_bytes / (1024 * 1024), 1)
 
         entry = {
             "timestamp": now_str,
@@ -89,10 +91,11 @@ class RamAutoPilotWatchdog:
             "freed_bytes": freed_bytes,
             "freed_mb": freed_mb,
             "freed_gb": freed_gb,
+            "working_set_reduced_mb": ws_mb,
             "trimmed_processes": trimmed,
             "message": (
                 f"[{now_str}] Watchdog RAM Livre: {avail_before_gb:.2f} GB → {avail_after_gb:.2f} GB "
-                f"({ram_before_pct:.1f}% → {ram_after_pct:.1f}% • {freed_mb:.0f} MB em {trimmed} processos inativos • cooldown 5 min)."
+                f"(+{freed_mb:.0f} MB reais • WS est.: {ws_mb:.0f} MB em {trimmed} processos • cooldown 5 min)."
             ),
         }
         with self._lock:

@@ -129,9 +129,15 @@
           <p class="shield-mini-desc">Ollama, Llama, Docker/WSL, Next.js/Vercel, .ollama, HuggingFace e D:\jogos ps4 protegidos.</p>
         </div>
 
-        <div class="ollama-badge" id="ollama-badge" title="Status do serviço local Ollama (keep_alive: 2m)">
-          <span class="pulse-dot indigo" id="ollama-dot"></span>
-          <span id="ollama-badge-text">Verificando Ollama local...</span>
+        <div class="ollama-badge" id="ollama-badge" title="Status do serviço local Ollama (keep_alive: 2m) e consumo real de RAM">
+          <div class="ollama-badge-top">
+            <span class="pulse-dot indigo" id="ollama-dot"></span>
+            <span id="ollama-badge-text">Verificando Ollama local...</span>
+          </div>
+          <div class="ollama-ram-row">
+            <span class="ollama-ram-label">RAM em uso:</span>
+            <span class="ollama-ram-val" id="ollama-ram-live">--</span>
+          </div>
         </div>
 
         <div class="admin-badge" id="admin-badge">
@@ -156,6 +162,11 @@
             </button>
             <button class="btn-glass" id="btn-open-whitelist-quick">
               <span>🛡️</span> Escudo de Processos
+            </button>
+            <button class="btn-guided-trigger" id="btn-guided-header-trigger" title="Abrir ou recolher o Engenheiro de Storage">
+              <span>🧠</span>
+              <span>Engenheiro</span>
+              <span class="guided-trigger-badge" id="guided-trigger-counter">0/0</span>
             </button>
             <div class="uptime-pill" id="uptime-pill">Uptime: --</div>
           </div>
@@ -222,6 +233,140 @@
           </div>
         </div>
 
+        <!-- ================= UNIFIED 1-CLICK TOTAL OPTIMIZATION & STARTUP DIAGNOSTICS ================= -->
+        <div class="total-opt-card glass-panel" id="total-opt-card">
+          <div class="total-opt-header">
+            <div class="total-opt-title-group">
+              <span class="total-opt-badge">⚡ MODO UNIFICADO 1-CLIQUE</span>
+              <h2>Otimização Total &amp; Diagnóstico Instantâneo</h2>
+              <p class="subtitle">Varredura leve automática ao abrir (zero exclusões automáticas). Itens 🔴 Vermelhos, projetos ativos, IA/Dev e D:\jogos ps4 100% blindados.</p>
+            </div>
+            <button class="btn-glass compact" id="btn-refresh-startup-diag" title="Atualizar diagnóstico rápido">🔄 Reanalisar</button>
+          </div>
+
+          <!-- 4 Startup Diagnostic Summary Tags -->
+          <div class="diag-tags-grid" id="startup-diag-grid">
+            <div class="diag-tag green">
+              <div class="diag-tag-top">
+                <span class="diag-tag-label">🟢 Verdes Prontos</span>
+                <strong class="diag-tag-val" id="diag-green-val">Analisando...</strong>
+              </div>
+              <span class="diag-tag-sub" id="diag-green-sub">Temp, Lixeira, Caches e instaladores +30d</span>
+            </div>
+
+            <div class="diag-tag yellow">
+              <div class="diag-tag-top">
+                <span class="diag-tag-label">🟡 Amarelos (Atenção)</span>
+                <strong class="diag-tag-val" id="diag-yellow-val">Analisando...</strong>
+              </div>
+              <span class="diag-tag-sub" id="diag-yellow-sub">Compactados em Downloads e node_modules antigos</span>
+            </div>
+
+            <div class="diag-tag cyan">
+              <div class="diag-tag-top">
+                <span class="diag-tag-label">🐳 WSL / Docker (.vhdx)</span>
+                <strong class="diag-tag-val" id="diag-vhdx-val">Analisando...</strong>
+              </div>
+              <span class="diag-tag-sub" id="diag-vhdx-sub">Espaço alocado em discos virtuais</span>
+            </div>
+
+            <div class="diag-tag neutral" id="diag-uptime-card">
+              <div class="diag-tag-top">
+                <span class="diag-tag-label">⏱️ Uptime Windows</span>
+                <strong class="diag-tag-val" id="diag-uptime-val">--</strong>
+              </div>
+              <span class="diag-tag-sub" id="diag-uptime-sub">Verificando último reinício completo...</span>
+            </div>
+          </div>
+
+          <!-- Unified 1-Click Action Row -->
+          <div class="total-opt-action-row">
+            <button class="btn-total-opt" id="btn-total-opt-run">
+              <span class="total-opt-bolt">⚡</span>
+              <span class="btn-text-stack">
+                <span class="btn-main-label">OTIMIZAÇÃO TOTAL (1 CLIQUE)</span>
+                <span class="btn-sub-label">1. Ponto de Restauração → 2. Limpeza Segura + 🟢 Verdes (Lixeira) → 3. RAM + Standby List → 4. Defender em 2º plano</span>
+              </span>
+            </button>
+
+            <div class="total-opt-extras">
+              <label class="total-vhdx-opt" title="Desligado por padrão. Encerra sessões WSL e Docker temporariamente para devolver espaço morto dos arquivos .vhdx ao SSD.">
+                <input type="checkbox" id="chk-total-compact-vhdx" />
+                <div>
+                  <span class="total-vhdx-title">🐳 Compactar Discos Virtuais WSL/Docker (.vhdx)</span>
+                  <span class="total-vhdx-warn">⚠️ Opcional: encerra sessões WSL/Docker temporariamente</span>
+                </div>
+              </label>
+
+              <div class="total-defender-mode">
+                <label for="sel-total-defender-mode">🛡️ Defender (Fase 4):</label>
+                <select id="sel-total-defender-mode" class="days-select">
+                  <option value="quick" selected>Scan Rápido (2º plano)</option>
+                  <option value="downloads">Checar Pasta Downloads</option>
+                </select>
+              </div>
+            </div>
+          </div>
+
+          <!-- Live 5-Phase Checklist & Progress -->
+          <div class="total-opt-progress hidden" id="total-opt-progress">
+            <div class="total-progress-head">
+              <span class="progress-stage" id="total-opt-stage">Iniciando Otimização Total...</span>
+              <span class="total-progress-pct" id="total-opt-pct">0%</span>
+            </div>
+            <div class="progress-track">
+              <div class="progress-bar cyan" id="total-opt-bar" style="width: 5%"></div>
+            </div>
+            <ul class="phase-checklist" id="total-opt-phases"></ul>
+          </div>
+
+          <!-- Consolidated 1-Screen Final Summary -->
+          <div class="total-opt-summary hidden" id="total-opt-summary">
+            <div class="total-summary-head">
+              <div>
+                <h3>✅ Resumo Final — Otimização Total Concluída</h3>
+                <span class="report-meta" id="total-summary-meta">Todos os itens 🔴 Vermelhos, IA/Dev e D:\jogos ps4 100% preservados</span>
+              </div>
+              <button class="btn-icon-close" id="btn-close-total-summary" title="Fechar resumo">✕</button>
+            </div>
+
+            <div class="report-kpis">
+              <div class="kpi-box indigo">
+                <span class="kpi-label">RAM Livre Real Ganha</span>
+                <span class="kpi-value" id="tot-kpi-ram">+0 MB</span>
+                <span class="kpi-sub" id="tot-kpi-ram-sub">RAM Livre: -- → --</span>
+                <span class="kpi-sub-secondary hidden" id="tot-kpi-ram-ws"></span>
+              </div>
+              <div class="kpi-box emerald">
+                <span class="kpi-label">Espaço Limpo Total</span>
+                <span class="kpi-value" id="tot-kpi-disk">0 MB</span>
+                <span class="kpi-sub" id="tot-kpi-disk-sub">0 itens • Lixeira reversível</span>
+              </div>
+              <div class="kpi-box cyan">
+                <span class="kpi-label">Segurança (Windows Defender)</span>
+                <span class="kpi-value mono-kpi-sm" id="tot-kpi-defender">Escaneando...</span>
+                <span class="kpi-sub" id="tot-kpi-defender-sub">Rodando em segundo plano</span>
+              </div>
+            </div>
+
+            <div class="total-summary-footer">
+              <button class="btn-glass" id="btn-total-undo-trash" title="Desfazer o último envio para a Lixeira ou abrir Lixeira do Windows">
+                ↩️ Desfazer último envio para a Lixeira
+              </button>
+
+              <div class="total-restart-wrap hidden" id="total-restart-wrap">
+                <button class="btn-restart-win" id="btn-total-restart-step1" title="Executa reinício completo do Windows (contorna Inicialização Rápida)">
+                  🔄 Reiniciar Windows Agora (Uptime &gt; 7d)
+                </button>
+                <div class="total-restart-confirm hidden" id="total-restart-confirm">
+                  <button class="btn-adv-confirm-red" id="btn-total-restart-confirm">⚠️ Confirmar Reinício em 5s</button>
+                  <button class="btn-glass compact" id="btn-total-restart-cancel" title="Cancelar">✕</button>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+
         <!-- Hero Action + Turbo Mode Grid -->
         <div class="cleaner-grid">
           <div class="hero-card glass-panel">
@@ -254,10 +399,15 @@
                 <span class="opt-box"></span>
                 <span>Processos Ociosos</span>
               </label>
-              <label class="opt-pill">
+              <label class="opt-pill" title="Reduz o Working Set de processos inativos via psapi.dll (preserva janela em foco, Ollama, Docker e Dev)">
                 <input type="checkbox" id="opt-ram" checked />
                 <span class="opt-box"></span>
-                <span>EmptyWorkingSet (RAM Standby)</span>
+                <span>EmptyWorkingSet (Processos Inativos)</span>
+              </label>
+              <label class="opt-pill" title="Limpa a Standby List real do Windows via NtSetSystemInformation (MemoryPurgeStandbyList • requer Administrador)">
+                <input type="checkbox" id="opt-standby" checked />
+                <span class="opt-box"></span>
+                <span>Standby List Real (Win32 Kernel)</span>
               </label>
               <label class="opt-pill">
                 <input type="checkbox" id="opt-junk" checked />
@@ -331,6 +481,25 @@
               </div>
               <div class="autopilot-log hidden" id="autopilot-log"></div>
             </div>
+
+            <!-- Quick Boost: Preparar para Jogo / IA Local -->
+            <div class="gaming-boost-box" id="gaming-boost-box">
+              <div class="gaming-boost-header">
+                <div>
+                  <span class="autopilot-title">🎮 Preparar para Jogo / IA</span>
+                  <span class="autopilot-sub">EmptyWorkingSet + Standby List Win32 • Preserva Ollama, Dev e D:\jogos ps4</span>
+                </div>
+                <button class="btn-gaming-boost" id="btn-gaming-prepare" title="Libera o máximo de RAM disponível antes de abrir um jogo ou carregar modelo no Ollama">
+                  ⚡ Impulsionar
+                </button>
+              </div>
+              <label class="dx-cache-opt" title="Limpa apenas caches temporários de DirectX Shader Cache (nunca toca em saves ou D:\jogos ps4)">
+                <input type="checkbox" id="chk-gaming-dx-cache" />
+                <span>Limpar DirectX Shader Cache temporário</span>
+                <span class="dx-cache-size" id="dx-cache-size-tag">-- MB</span>
+              </label>
+              <div class="gaming-boost-result hidden" id="gaming-boost-result"></div>
+            </div>
           </div>
         </div>
 
@@ -365,6 +534,7 @@
                 <strong class="ba-now" id="ba-ssd-now">-- GB</strong>
               </div>
               <span class="ba-delta" id="ba-ssd-delta">0.00 GB</span>
+              <span class="ba-note hidden" id="ba-ssd-note"></span>
             </div>
             <div class="ba-metric">
               <span class="ba-label">RAM Disponível</span>
@@ -473,9 +643,10 @@
               <span class="kpi-sub" id="kpi-procs-sub">Janelas ativas e IA preservados</span>
             </div>
             <div class="kpi-box indigo">
-              <span class="kpi-label">RAM Liberada (GB)</span>
+              <span class="kpi-label">RAM Livre Ganha (Real)</span>
               <span class="kpi-value" id="kpi-ram">0.00 GB</span>
-              <span class="kpi-sub" id="kpi-ram-sub">RAM: --% → --%</span>
+              <span class="kpi-sub" id="kpi-ram-sub">RAM Livre: -- → --</span>
+              <span class="kpi-sub-secondary hidden" id="kpi-ram-ws"></span>
             </div>
             <div class="kpi-box emerald">
               <span class="kpi-label">Espaço Limpo (GB)</span>
@@ -490,8 +661,12 @@
               <ul class="detail-list" id="report-junk-list"></ul>
             </div>
             <div class="detail-col">
-              <h4>Processos Ociosos Encerrados</h4>
+              <h4>Processos Encerrados &amp; RAM Otimizada</h4>
               <ul class="detail-list" id="report-procs-list"></ul>
+              <details class="trimmed-accordion hidden" id="report-trimmed-accordion">
+                <summary id="report-trimmed-summary">Top 5 processos com RAM otimizada (EmptyWorkingSet)</summary>
+                <ul class="detail-list compact" id="report-trimmed-list"></ul>
+              </details>
             </div>
           </div>
         </div>
@@ -844,6 +1019,84 @@
           </div>
         </div>
 
+        <!-- ================= SECURITY & DOWNLOADS LAYER (HEALTH TAB) ================= -->
+        <!-- 1. Windows Defender Virus Verification Card -->
+        <div class="health-card glass-panel" id="health-defender-card">
+          <div class="health-card-header">
+            <div>
+              <h3>🛡️ Verificação de Vírus (Windows Defender)</h3>
+              <p class="col-hint" style="margin:2px 0 0;">Executa <code>MpCmdRun.exe</code> (com fallback <code>Start-MpScan</code>) em segundo plano sem travar a interface.</p>
+            </div>
+            <div class="adv-sys-actions">
+              <button class="btn-glass" id="btn-defender-downloads">📂 Escanear Pasta Downloads</button>
+              <button class="btn-primary-neon" id="btn-defender-quick">⚡ Scan Rápido</button>
+            </div>
+          </div>
+          <div class="defender-status-box idle" id="defender-status-box">
+            <span class="defender-status-pill idle" id="defender-status-pill">Pronto</span>
+            <span class="defender-status-msg" id="defender-status-msg">Clique em "Scan Rápido" ou "Escanear Pasta Downloads" para iniciar a verificação.</span>
+          </div>
+        </div>
+
+        <!-- 2. Recent Downloads Inspector (Last 15 Installers/Archives — Manual Safe Trash Only) -->
+        <div class="health-card glass-panel" id="health-downloads-card">
+          <div class="health-card-header">
+            <div>
+              <h3>📥 Inspetor de Downloads Recentes (Últimos 15 Instaláveis / Compactados)</h3>
+              <p class="col-hint" style="margin:2px 0 0;">Pasta <code>Downloads</code> segue 100% blindada contra limpeza automática. Qualquer remoção aqui é manual e envia sempre para a <strong>Lixeira do Windows</strong>.</p>
+            </div>
+            <div class="adv-sys-actions">
+              <span class="advisor-reclaim-pill" id="downloads-inspector-meta">0 arquivos</span>
+              <button class="btn-glass compact" id="btn-refresh-downloads">🔄 Atualizar</button>
+            </div>
+          </div>
+          <div class="sec-table-wrap">
+            <table class="proc-table sec-table">
+              <thead>
+                <tr>
+                  <th>Arquivo</th>
+                  <th>Tamanho</th>
+                  <th>Data</th>
+                  <th style="text-align:right">Ações Seguras</th>
+                </tr>
+              </thead>
+              <tbody id="downloads-inspector-tbody">
+                <tr><td colspan="4" style="text-align:center;color:#94a3b8;padding:16px;">Carregando Downloads recentes...</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+
+        <!-- 3. Suspicious / High-Usage Process Alert (Excludes AI/Dev & Core Windows Shield) -->
+        <div class="health-card glass-panel" id="health-proc-alerts-card">
+          <div class="health-card-header">
+            <div>
+              <h3>⚠️ Alerta de Processos Suspeitos / Alto Consumo</h3>
+              <p class="col-hint" style="margin:2px 0 0;">Destaca apenas processos <strong>fora</strong> da Blindagem IA &amp; Dev e essenciais do Windows com alto uso de CPU/RAM ou caminho suspeito. Encerramento somente com confirmação manual.</p>
+            </div>
+            <div class="adv-sys-actions">
+              <span class="sev-pill normal" id="proc-alerts-pill">0 alertas</span>
+              <button class="btn-glass compact" id="btn-refresh-proc-alerts">🔄 Reanalisar</button>
+            </div>
+          </div>
+          <div class="sec-table-wrap">
+            <table class="proc-table sec-table">
+              <thead>
+                <tr>
+                  <th>Processo / Caminho</th>
+                  <th>CPU %</th>
+                  <th>RAM</th>
+                  <th>Motivo</th>
+                  <th style="text-align:right">Ação</th>
+                </tr>
+              </thead>
+              <tbody id="proc-alerts-tbody">
+                <tr><td colspan="5" style="text-align:center;color:#94a3b8;padding:16px;">Analisando processos fora da blindagem...</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+
         <!-- Native WSL / Docker Migration Card -->
         <div class="health-card glass-panel" id="health-wsl-card">
           <div class="health-card-header">
@@ -995,7 +1248,7 @@
     </main>
   </div>
 
-  <!-- Floating Retractable Guided Queue Widget ("Engenheiro de Armazenamento") -->
+  <!-- Retractable Guided Queue Drawer ("Engenheiro de Storage" — opens on click, never overlaps top bar) -->
   <div class="guided-widget glass-panel minimized" id="guided-assistant-widget">
     <div class="guided-header" id="guided-header">
       <div class="guided-title-wrap">
@@ -1003,7 +1256,7 @@
         <span class="guided-title">Engenheiro de Storage</span>
         <span class="guided-counter" id="guided-counter">0/0</span>
       </div>
-      <button class="btn-guided-toggle" id="btn-guided-toggle" title="Expandir / Minimizar Assistente">▾</button>
+      <button class="btn-guided-toggle" id="btn-guided-toggle" title="Recolher Assistente">✕</button>
     </div>
 
     <div class="guided-body" id="guided-body">
@@ -1041,9 +1294,10 @@
 
   <!-- Smart Bottom Engineer Status Bar (Rodapé Inteligente) -->
   <footer class="smart-footer glass-panel" id="smart-footer-bar">
-    <div class="smart-footer-left" id="smart-footer-click-expand" title="Clique para abrir a Melhor Sugestão no Assistente">
+    <div class="smart-footer-left" id="smart-footer-click-expand" title="Clique para abrir ou recolher a Melhor Sugestão no Assistente">
       <span class="pulse-dot emerald" id="smart-footer-dot"></span>
       <span class="smart-footer-tag">ENGENHEIRO SSD/HD</span>
+      <span class="smart-footer-state idle" id="smart-footer-state">Pronto</span>
       <span class="smart-footer-text" id="smart-footer-text">Curadoria automática pronta — analisando SSD C: e Disco D:...</span>
     </div>
     <div class="smart-footer-actions">
