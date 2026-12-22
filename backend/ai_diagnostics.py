@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import hashlib
 import heapq
+import http.client
 import json
 import os
 import re
@@ -18,6 +19,7 @@ import struct
 import threading
 import time
 import urllib.error
+import urllib.parse
 import urllib.request
 import uuid
 from collections import Counter, defaultdict
@@ -78,12 +80,59 @@ OLLAMA_PROCESS_NAMES: Set[str] = {
     "llama-server.exe",
 }
 
+_OLLAMA_HTTP_LOCK = threading.Lock()
+_OLLAMA_HTTP_CONN: Optional[http.client.HTTPConnection] = None
+_OLLAMA_PARSED = urllib.parse.urlparse(OLLAMA_BASE_URL)
+_OLLAMA_HOST = _OLLAMA_PARSED.hostname or "127.0.0.1"
+_OLLAMA_PORT = _OLLAMA_PARSED.port or (443 if _OLLAMA_PARSED.scheme == "https" else 11434)
+_OLLAMA_RAM_CACHE: Dict[str, Any] = {"ts": 0.0, "data": None}
 
-def get_ollama_ram_usage() -> Dict[str, Any]:
-    """Measures real-time RSS memory consumed by local Ollama processes."""
+
+def _ollama_http_request(
+    method: str,
+    path: str,
+    body: Optional[bytes] = None,
+    headers: Optional[Dict[str, str]] = None,
+    timeout: float = 1.5,
+) -> Tuple[int, bytes]:
+    """Reuses a persistent keep-alive HTTPConnection to the local Ollama server."""
+    global _OLLAMA_HTTP_CONN
+    req_headers = {"Connection": "keep-alive", **(headers or {})}
+    with _OLLAMA_HTTP_LOCK:
+        for attempt in range(2):
+            try:
+                if _OLLAMA_HTTP_CONN is None:
+                    _OLLAMA_HTTP_CONN = http.client.HTTPConnection(_OLLAMA_HOST, _OLLAMA_PORT, timeout=timeout)
+                else:
+                    _OLLAMA_HTTP_CONN.timeout = timeout
+                    if _OLLAMA_HTTP_CONN.sock is not None:
+                        _OLLAMA_HTTP_CONN.sock.settimeout(timeout)
+                _OLLAMA_HTTP_CONN.request(method, path, body=body, headers=req_headers)
+                resp = _OLLAMA_HTTP_CONN.getresponse()
+                data = resp.read()
+                return resp.status, data
+            except Exception:
+                try:
+                    if _OLLAMA_HTTP_CONN is not None:
+                        _OLLAMA_HTTP_CONN.close()
+                except Exception:
+                    pass
+                _OLLAMA_HTTP_CONN = None
+                if attempt == 1:
+                    raise
+    raise ConnectionError("Falha na conexão persistente com Ollama.")
+
+
+def get_ollama_ram_usage(cache_ttl: float = 10.0) -> Dict[str, Any]:
+    """Measures real-time RSS memory consumed by local Ollama processes with lightweight TTL cache."""
+    now = time.time()
+    cached = _OLLAMA_RAM_CACHE.get("data")
+    if cached is not None and (now - float(_OLLAMA_RAM_CACHE.get("ts", 0.0))) < cache_ttl:
+        return cached
+
     total_bytes = 0
     proc_count = 0
-    for proc in psutil.process_iter(["name", "memory_info"]):
+    for proc in psutil.process_iter(["pid", "name", "memory_info"]):
         try:
             pname = (proc.info.get("name") or "").lower()
             if pname in OLLAMA_PROCESS_NAMES:
@@ -97,23 +146,26 @@ def get_ollama_ram_usage() -> Dict[str, Any]:
     ram_mb = round(total_bytes / (1024 ** 2), 1)
     ram_gb = round(total_bytes / (1024 ** 3), 2)
     ram_str = f"{ram_gb:.2f} GB" if ram_gb >= 1.0 else f"{ram_mb:.0f} MB"
-    return {
+    result = {
         "ram_bytes": total_bytes,
         "ram_mb": ram_mb,
         "ram_gb": ram_gb,
         "ram_str": ram_str,
         "process_count": proc_count,
     }
+    _OLLAMA_RAM_CACHE["ts"] = now
+    _OLLAMA_RAM_CACHE["data"] = result
+    return result
 
 
 def get_ollama_status(timeout: float = 1.2) -> Dict[str, Any]:
-    """Probes local Ollama service, measures its live RAM usage, and auto-selects the best installed model."""
-    ram_usage = get_ollama_ram_usage()
-    url = f"{OLLAMA_BASE_URL}/api/tags"
+    """Probes local Ollama service using persistent HTTP session, measures RAM, and selects best model."""
+    ram_usage = get_ollama_ram_usage(cache_ttl=6.0)
     try:
-        req = urllib.request.Request(url, method="GET")
-        with urllib.request.urlopen(req, timeout=timeout) as resp:
-            payload = json.loads(resp.read().decode("utf-8", errors="ignore"))
+        status_code, raw_bytes = _ollama_http_request("GET", "/api/tags", timeout=timeout)
+        if status_code != 200:
+            raise ConnectionError(f"HTTP {status_code}")
+        payload = json.loads(raw_bytes.decode("utf-8", errors="ignore"))
         models = [m.get("name", "") for m in payload.get("models", []) if m.get("name")]
         if not models:
             return {
@@ -210,21 +262,21 @@ def query_ollama_json(
         }
     ).encode("utf-8")
 
-    req = urllib.request.Request(
-        f"{OLLAMA_BASE_URL}/api/generate",
-        data=body,
-        headers={"Content-Type": "application/json"},
-        method="POST",
-    )
-
     try:
-        with urllib.request.urlopen(req, timeout=timeout) as resp:
-            data = json.loads(resp.read().decode("utf-8", errors="ignore"))
-        raw_response = data.get("response", "")
-        parsed = _extract_json_object(raw_response)
-        if parsed is not None:
-            return parsed, model
-    except (urllib.error.URLError, TimeoutError, OSError, ValueError):
+        status_code, raw_bytes = _ollama_http_request(
+            "POST",
+            "/api/generate",
+            body=body,
+            headers={"Content-Type": "application/json"},
+            timeout=timeout,
+        )
+        if status_code == 200:
+            data = json.loads(raw_bytes.decode("utf-8", errors="ignore"))
+            raw_response = data.get("response", "")
+            parsed = _extract_json_object(raw_response)
+            if parsed is not None:
+                return parsed, model
+    except Exception:
         pass
     return None, None
 

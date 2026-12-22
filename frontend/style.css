@@ -4732,3 +4732,11 @@ html, body {
   .diag-tags-grid { grid-template-columns: repeat(2, 1fr); }
   .total-opt-action-row { grid-template-columns: 1fr; }
 }
+
+/* Pause all GPU/CPU CSS animations & transitions while window is hidden/minimized */
+body.app-background *,
+body.app-background *::before,
+body.app-background *::after {
+  animation-play-state: paused !important;
+  transition: none !important;
+}

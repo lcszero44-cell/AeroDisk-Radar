@@ -22,11 +22,12 @@ import sys
 import threading
 import time
 import uuid
+from collections import deque
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Set, Tuple
+from typing import Any, Deque, Dict, List, Optional, Set, Tuple
 
 import psutil
 from fastapi import FastAPI, HTTPException, Query
@@ -146,6 +147,43 @@ if not CONFIG_PATH.exists() and LEGACY_CONFIG_PATH.exists():
         pass
 
 WINDOW_SHOW_CALLBACK: Optional[Any] = None
+_APP_IN_BACKGROUND: bool = False
+_TELEMETRY_HISTORY: Deque[Dict[str, Any]] = deque(maxlen=60)
+_TURBO_STATUS_CACHE: Dict[str, Any] = {"ts": 0.0, "data": None}
+_DRIVES_CACHE: Dict[str, Any] = {"ts": 0.0, "data": None}
+_DOWNLOADS_CACHE: Dict[str, Any] = {"ts": 0.0, "data": None}
+
+
+def set_app_background_mode(is_background: bool) -> Dict[str, Any]:
+    """
+    Adaptive Windows process priority:
+    - Background / minimized / tray: BELOW_NORMAL_PRIORITY_CLASS (never competes with games/VS Code)
+    - Foreground / focused: NORMAL_PRIORITY_CLASS
+    """
+    global _APP_IN_BACKGROUND
+    _APP_IN_BACKGROUND = bool(is_background)
+    priority_label = "NORMAL_PRIORITY_CLASS"
+    try:
+        proc = psutil.Process(os.getpid())
+        target_prio = (
+            psutil.BELOW_NORMAL_PRIORITY_CLASS
+            if _APP_IN_BACKGROUND
+            else psutil.NORMAL_PRIORITY_CLASS
+        )
+        proc.nice(target_prio)
+        priority_label = "BELOW_NORMAL_PRIORITY_CLASS" if _APP_IN_BACKGROUND else "NORMAL_PRIORITY_CLASS"
+    except Exception:
+        pass
+    return {"background": _APP_IN_BACKGROUND, "priority": priority_label}
+
+
+def _invalidate_telemetry_caches(*, turbo: bool = False, disks: bool = False, downloads: bool = False) -> None:
+    if turbo:
+        _TURBO_STATUS_CACHE["ts"] = 0.0
+    if disks:
+        _DRIVES_CACHE["ts"] = 0.0
+    if downloads:
+        _DOWNLOADS_CACHE["ts"] = 0.0
 
 
 def register_window_show_callback(cb: Any) -> None:
@@ -1534,11 +1572,15 @@ def is_service_running(service_name: str) -> bool:
         return code == 0 and "RUNNING" in out.upper()
 
 
-def get_turbo_status() -> Dict[str, Any]:
+def get_turbo_status(cache_ttl: float = 0.0) -> Dict[str, Any]:
+    now = time.time()
+    cached = _TURBO_STATUS_CACHE.get("data")
+    if cache_ttl > 0 and cached is not None and (now - float(_TURBO_STATUS_CACHE.get("ts", 0.0))) < cache_ttl:
+        return cached
     guid, name = get_active_power_scheme()
     turbo_cfg = config_mgr.data.get("turbo_mode", {})
     services_state = {svc: ("running" if is_service_running(svc) else "stopped") for svc in TURBO_SERVICES}
-    return {
+    result = {
         "active": bool(turbo_cfg.get("active", False)),
         "power_plan_guid": guid,
         "power_plan_name": name,
@@ -1548,6 +1590,9 @@ def get_turbo_status() -> Dict[str, Any]:
         "services_stopped_by_turbo": turbo_cfg.get("services_stopped", []),
         "is_admin": is_admin(),
     }
+    _TURBO_STATUS_CACHE["ts"] = now
+    _TURBO_STATUS_CACHE["data"] = result
+    return result
 
 
 def set_turbo_mode(enable: bool) -> Dict[str, Any]:
@@ -1611,7 +1656,8 @@ def set_turbo_mode(enable: bool) -> Dict[str, Any]:
         turbo_cfg["active"] = False
         config_mgr.save()
 
-    status = get_turbo_status()
+    _invalidate_telemetry_caches(turbo=True)
+    status = get_turbo_status(cache_ttl=0.0)
     status["actions"] = actions
     status["warnings"] = warnings
     return status
@@ -2378,14 +2424,14 @@ radar_engine = StorageRadarEngine()
 
 
 class DeletionHistoryManager:
-    """Persists recent deletions in history_log.json and supports 1-click Recycle Bin restore."""
+    """Persists recent deletions in history_log.json using fixed-size deque(maxlen=60)."""
 
-    MAX_ENTRIES = 100
+    MAX_ENTRIES = 60
 
     def __init__(self, path: Path) -> None:
         self.path = path
         self._lock = threading.RLock()
-        self.items: List[Dict[str, Any]] = self._load()
+        self.items: Deque[Dict[str, Any]] = deque(self._load(), maxlen=self.MAX_ENTRIES)
 
     def _load(self) -> List[Dict[str, Any]]:
         if self.path.exists():
@@ -2400,7 +2446,7 @@ class DeletionHistoryManager:
     def _save_unlocked(self) -> None:
         try:
             self.path.parent.mkdir(parents=True, exist_ok=True)
-            self.path.write_text(json.dumps(self.items[: self.MAX_ENTRIES], indent=2, ensure_ascii=False), encoding="utf-8")
+            self.path.write_text(json.dumps(list(self.items), indent=2, ensure_ascii=False), encoding="utf-8")
         except OSError:
             pass
 
@@ -2432,8 +2478,7 @@ class DeletionHistoryManager:
             "restored": False,
         }
         with self._lock:
-            self.items.insert(0, entry)
-            self.items = self.items[: self.MAX_ENTRIES]
+            self.items.appendleft(entry)
             self._save_unlocked()
         return entry
 
@@ -2470,8 +2515,7 @@ class DeletionHistoryManager:
             "restored": False,
         }
         with self._lock:
-            self.items.insert(0, entry)
-            self.items = self.items[: self.MAX_ENTRIES]
+            self.items.appendleft(entry)
             self._save_unlocked()
         return entry
 
@@ -2485,16 +2529,17 @@ class DeletionHistoryManager:
     def get_summary(self) -> Dict[str, Any]:
         rb_bytes, rb_items = query_recycle_bin_size()
         with self._lock:
+            items_list = list(self.items)
             restorable = [
-                i for i in self.items
+                i for i in items_list
                 if i.get("method") in ("recycle_bin", "move_junction") and not i.get("restored")
             ]
             junction_moves = [
-                i for i in self.items
+                i for i in items_list
                 if i.get("method") == "move_junction" and not i.get("restored")
             ]
             return {
-                "items": list(self.items[:40]),
+                "items": items_list[:40],
                 "latest_restorable": restorable[0] if restorable else None,
                 "latest_junction_move": junction_moves[0] if junction_moves else None,
                 "restorable_count": len(restorable),
@@ -2774,13 +2819,54 @@ def api_health() -> Dict[str, Any]:
     return {"status": "ok", "app": "AeroDisk Radar", "version": "3.0.0", "is_admin": is_admin()}
 
 
-@app.get("/api/telemetry")
-def api_telemetry() -> Dict[str, Any]:
-    cpu_pct = round(psutil.cpu_percent(interval=None), 1)
-    freq = psutil.cpu_freq()
-    vm = psutil.virtual_memory()
+def _get_cached_drives(ttl: float = 60.0) -> List[Dict[str, Any]]:
+    now = time.time()
+    cached = _DRIVES_CACHE.get("data")
+    if cached is not None and (now - float(_DRIVES_CACHE.get("ts", 0.0))) < ttl:
+        return cached
     drives = get_system_drives()
+    _DRIVES_CACHE["ts"] = now
+    _DRIVES_CACHE["data"] = drives
+    return drives
+
+
+def _get_cached_active_downloads(ttl: float = 300.0) -> List[Dict[str, Any]]:
+    now = time.time()
+    cached = _DOWNLOADS_CACHE.get("data")
+    if cached is not None and (now - float(_DOWNLOADS_CACHE.get("ts", 0.0))) < ttl:
+        return cached
+    dls = detect_active_downloads()
+    _DOWNLOADS_CACHE["ts"] = now
+    _DOWNLOADS_CACHE["data"] = dls
+    return dls
+
+
+@app.get("/api/telemetry")
+def api_telemetry(mode: str = Query("full", pattern="^(full|light)$")) -> Dict[str, Any]:
+    now = time.time()
+    is_light = mode == "light" or _APP_IN_BACKGROUND
+    cpu_pct = round(psutil.cpu_percent(interval=None), 1)
+    vm = psutil.virtual_memory()
+    freq = None if is_light else psutil.cpu_freq()
+
+    # Zero idle subprocesses & zero fast disk/downloads scanning in background:
+    drives = _get_cached_drives(ttl=300.0 if is_light else 60.0)
+    turbo = get_turbo_status(cache_ttl=120.0 if is_light else 30.0)
+    active_downloads = _get_cached_active_downloads(ttl=600.0 if is_light else 300.0)
+    ollama_ram = get_ollama_ram_usage(cache_ttl=30.0 if is_light else 10.0)
+
+    _TELEMETRY_HISTORY.append(
+        {
+            "ts": int(now),
+            "cpu": cpu_pct,
+            "ram_pct": round(vm.percent, 1),
+            "ram_avail_gb": round(vm.available / (1024 ** 3), 2),
+        }
+    )
+
     return {
+        "mode": "light" if is_light else "full",
+        "background": _APP_IN_BACKGROUND,
         "cpu": {
             "percent": cpu_pct,
             "cores_physical": psutil.cpu_count(logical=False) or 1,
@@ -2795,12 +2881,12 @@ def api_telemetry() -> Dict[str, Any]:
         },
         "disks": drives,
         "process_count": len(psutil.pids()),
-        "uptime_seconds": int(time.time() - APP_BOOT_TIME),
+        "uptime_seconds": int(now - APP_BOOT_TIME),
         "is_admin": is_admin(),
-        "turbo": get_turbo_status(),
+        "turbo": turbo,
         "ram_autopilot": ram_watchdog.get_status(),
-        "active_downloads": detect_active_downloads(),
-        "ollama_ram": get_ollama_ram_usage(),
+        "active_downloads": active_downloads,
+        "ollama_ram": ollama_ram,
     }
 
 
@@ -3064,6 +3150,7 @@ def api_dar_geral(req: DarGeralRequest) -> Dict[str, Any]:
         "restore_point_name": "AeroDisk Radar Backup",
     }
     config_mgr.save()
+    _invalidate_telemetry_caches(disks=True, downloads=True)
     summary["before_after"] = get_before_after_metrics(update_current=True, vm_override=ram_after)
     return summary
 
@@ -4086,8 +4173,18 @@ def api_open_recycle_bin() -> Dict[str, Any]:
         raise HTTPException(status_code=500, detail=f"Erro ao abrir Lixeira: {exc}") from exc
 
 
+class WindowStateRequest(BaseModel):
+    visible: bool = True
+
+
+@app.post("/api/window/state")
+def api_window_state(req: WindowStateRequest) -> Dict[str, Any]:
+    return set_app_background_mode(is_background=not req.visible)
+
+
 @app.post("/api/window/show")
 def api_window_show() -> Dict[str, Any]:
+    set_app_background_mode(is_background=False)
     if callable(WINDOW_SHOW_CALLBACK):
         try:
             WINDOW_SHOW_CALLBACK()

@@ -53,6 +53,7 @@ from backend.main import (
     get_turbo_status,
     ram_watchdog,
     register_window_show_callback,
+    set_app_background_mode,
     set_turbo_mode,
 )
 
@@ -248,6 +249,7 @@ def main() -> None:
                 pass
 
     def show_main_window(_icon=None, _item=None) -> None:
+        set_app_background_mode(False)
         win = state.get("window")
         if win is not None and state["use_webview"]:
             try:
@@ -379,6 +381,7 @@ def main() -> None:
         def on_closing() -> bool:
             if state["quitting"]:
                 return True
+            set_app_background_mode(True)
             try:
                 win.hide()
             except Exception:
@@ -391,7 +394,20 @@ def main() -> None:
                 )
             return False
 
+        def on_minimized() -> None:
+            set_app_background_mode(True)
+
+        def on_restored() -> None:
+            set_app_background_mode(False)
+
         win.events.closing += on_closing
+        try:
+            win.events.minimized += on_minimized
+            win.events.restored += on_restored
+        except Exception:
+            pass
+        if start_minimized:
+            set_app_background_mode(True)
         webview.start(gui="edgechromium")
     except Exception:
         # Fallback mode if WebView2 isn't available: keep Tray alive + open browser --app unless --minimized

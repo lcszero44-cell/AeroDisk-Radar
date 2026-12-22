@@ -177,9 +177,10 @@
     smEl.className = `status-pill ${sysmain === "running" ? "running" : "stopped"}`;
   }
 
-  async function pollTelemetry() {
+  async function pollTelemetry(forceMode = null) {
     try {
-      const data = await apiFetch("/api/telemetry");
+      const mode = forceMode || (document.hidden ? "light" : "full");
+      const data = await apiFetch(`/api/telemetry?mode=${mode}`);
 
       // CPU
       const cpuPct = data.cpu?.percent ?? 0;
@@ -3954,18 +3955,77 @@
     }
   }
 
+  // ---------------------------------------------------------------------------
+  // ADAPTIVE BACKGROUND POWER-SAVER (visibilitychange + D3/CSS PAUSE + PRIORITY)
+  // ---------------------------------------------------------------------------
+  const TELEMETRY_INTERVAL_ACTIVE_MS = 2500;      // 2.5s when visible & focused
+  const TELEMETRY_INTERVAL_BACKGROUND_MS = 20000; // 20s in background / minimized
+  const OLLAMA_INTERVAL_ACTIVE_MS = 30000;        // 30s when visible
+  let telemetryTimer = null;
+  let ollamaTimer = null;
+  let lastReportedVisibility = null;
+
+  function syncBackendWindowState(isVisible) {
+    if (lastReportedVisibility === isVisible) return;
+    lastReportedVisibility = isVisible;
+    fetch(`${API}/api/window/state`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ visible: Boolean(isVisible) }),
+      keepalive: true,
+    }).catch(() => {});
+  }
+
+  function scheduleAdaptivePolling() {
+    if (telemetryTimer) clearInterval(telemetryTimer);
+    if (ollamaTimer) clearInterval(ollamaTimer);
+    telemetryTimer = null;
+    ollamaTimer = null;
+
+    const hidden = document.hidden || document.visibilityState === "hidden";
+    document.body.classList.toggle("app-background", hidden);
+    syncBackendWindowState(!hidden);
+
+    if (hidden) {
+      // Pause D3 physics simulation while window is not visible
+      if (state.radar.simulation) {
+        state.radar.simulation.stop();
+      }
+      telemetryTimer = setInterval(() => pollTelemetry("light"), TELEMETRY_INTERVAL_BACKGROUND_MS);
+    } else {
+      // Resume D3 simulation gently if user is on the Radar view
+      if (state.currentView === "radar" && state.radar.simulation) {
+        state.radar.simulation.alpha(0.15).restart();
+      }
+      pollTelemetry("full");
+      telemetryTimer = setInterval(() => pollTelemetry("full"), TELEMETRY_INTERVAL_ACTIVE_MS);
+      ollamaTimer = setInterval(() => {
+        if (!document.hidden) checkOllamaStatus();
+      }, OLLAMA_INTERVAL_ACTIVE_MS);
+    }
+  }
+
   // Boot
   window.addEventListener("DOMContentLoaded", () => {
     bindEvents();
     syncDryRunButtonUI();
-    pollTelemetry();
     checkOllamaStatus();
     refreshDeletionHistory();
     loadBeforeAfterMetrics();
     loadDirectXCacheSize();
     loadStartupDiagnostics();
-    setTimeout(() => loadLatestAdvisor({ autoScanIfEmpty: true }), 1200);
-    setInterval(pollTelemetry, 2000);
-    setInterval(checkOllamaStatus, 20000);
+    scheduleAdaptivePolling();
+
+    document.addEventListener("visibilitychange", scheduleAdaptivePolling);
+    window.addEventListener("blur", () => {
+      if (document.hidden) scheduleAdaptivePolling();
+    });
+    window.addEventListener("focus", () => {
+      if (!document.hidden) scheduleAdaptivePolling();
+    });
+
+    setTimeout(() => {
+      if (!document.hidden) loadLatestAdvisor({ autoScanIfEmpty: true });
+    }, 1200);
   });
 })();

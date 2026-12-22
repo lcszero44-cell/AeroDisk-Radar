@@ -46,7 +46,7 @@ class RamAutoPilotWatchdog:
         self._total_freed_bytes = 0
         self._last_triggered_ts = 0.0
         self._last_triggered_str: Optional[str] = None
-        self._logs: Deque[Dict[str, Any]] = deque(maxlen=25)
+        self._logs: Deque[Dict[str, Any]] = deque(maxlen=60)
         self._stop_event = threading.Event()
         self._thread = threading.Thread(target=self._loop, name="AeroDisk-RAM-Watchdog", daemon=True)
         self._thread.start()
