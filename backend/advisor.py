@@ -33,7 +33,7 @@ from backend.ai_diagnostics import (
     FILE_ATTRIBUTE_REPARSE_POINT,
     OLLAMA_KEEP_ALIVE,
     compute_fast_edge_blake2b,
-    query_ollama_json,
+    query_nvidia_json,
 )
 from backend.kernel_storage import (
     create_restore_point_safe,
@@ -91,6 +91,89 @@ AI_FOLDER_KEYWORDS: Tuple[str, ...] = (
     "lm-studio",
     "lmstudio",
 )
+
+GAMER_PROTECTED_D_KEYWORDS: Tuple[str, ...] = (
+    "jogos ps4",
+    "\\jogos\\",
+    "\\steam\\",
+    "gta v",
+    "gtav",
+    "grand theft auto",
+    "black ops",
+    "plutonium",
+    "far cry 3",
+    "farcry3",
+    "need for speed",
+    "most wanted",
+    "nfsmw",
+    "pcsx2",
+    "god of war",
+    "steamlibrary",
+    "epic games",
+)
+
+GAMER_SAVES_MODS_KEYWORDS: Tuple[str, ...] = (
+    "rockstar games",
+    "my games",
+    "\\plutonium",
+    "\\pcsx2",
+    "\\memcards",
+    "\\sstates",
+    "script hook v",
+    "scripthookv",
+    "menyoo",
+    "nfs most wanted",
+    "saved games",
+    "goldberg socialclub emu saves",
+    "\\socialclub",
+)
+
+
+def is_gamer_saves_protected(path: str) -> Optional[str]:
+    """
+    Hard shield for PC/PS4 games, saves, memcards and mods.
+    Matches D:\\jogos ps4, D:\\Jogos, D:\\steam, Documents\\Rockstar Games, My Games,
+    Plutonium, PCSX2, memcards, sstates, Script Hook V, Menyoo, NFS Most Wanted, etc.
+    These folders must NEVER be suggested for move or deletion in Storage Engineer.
+    """
+    low = _norm(path).lower().rstrip("\\")
+    user_profile = os.environ.get("USERPROFILE", str(Path.home())).lower().rstrip("\\")
+    local_app = os.environ.get("LOCALAPPDATA", os.path.join(user_profile, "appdata", "local")).lower().rstrip("\\")
+    docs_dir = os.path.join(user_profile, "documents")
+
+    exact_roots = (
+        (r"d:\jogos ps4", "Biblioteca Jogos PS4 (D:\\jogos ps4)"),
+        (r"d:\jogos", "Biblioteca Jogos PC (D:\\Jogos)"),
+        (r"d:\steam", "Biblioteca Steam (D:\\steam)"),
+        (r"e:\jogos ps4", "Biblioteca Jogos PS4 (E:\\jogos ps4)"),
+        (r"e:\jogos", "Biblioteca Jogos PC (E:\\Jogos)"),
+        (r"e:\steam", "Biblioteca Steam (E:\\steam)"),
+        (r"e:\ia_portatil", "Modelos IA Portátil (E:\\IA_Portatil)"),
+        (os.path.join(docs_dir, "rockstar games"), "Saves & Mods (Rockstar Games / GTA V)"),
+        (os.path.join(docs_dir, "my games"), "Saves & Configs (My Games)"),
+        (os.path.join(docs_dir, "nfs most wanted"), "Saves (NFS Most Wanted 2005)"),
+        (os.path.join(docs_dir, "pcsx2"), "Saves & Memcards (PCSX2 / PS2)"),
+        (os.path.join(local_app, "plutonium"), "Plutonium / BO2 Dados & Mods"),
+        (os.path.join(local_app, "rockstar games"), "Rockstar Games Local Data"),
+        (os.path.join(local_app, "pcsx2"), "PCSX2 Emulador & Saves"),
+    )
+    for root, label in exact_roots:
+        r = root.rstrip("\\")
+        if low == r or low.startswith(r + "\\"):
+            return label
+
+    if any(kw in low for kw in GAMER_SAVES_MODS_KEYWORDS):
+        return "Blindagem Gamer & Saves"
+
+    if low.startswith("d:\\") or low.startswith("e:\\"):
+        low_padded = low + "\\"
+        if any(kw in low_padded for kw in GAMER_PROTECTED_D_KEYWORDS):
+            drive_lbl = "D:" if low.startswith("d:\\") else "E:"
+            return f"Blindagem Gamer (Jogos PC/PS4 no Disco {drive_lbl})"
+        if any(kw in low_padded for kw in AI_FOLDER_KEYWORDS) or "ia_portatil" in low_padded:
+            return "Blindagem Modelos IA Locais (Disco D:/E:)"
+
+    return None
 
 
 def _norm(p: str) -> str:
@@ -506,6 +589,20 @@ def classify_move_to_d(
             "move_env_var": None,
         }
 
+    # 0B. HARD-BLOCK Gamer & Saves folders (NEVER suggest moving games, saves or mods!)
+    gamer_shield = is_gamer_saves_protected(norm)
+    if gamer_shield:
+        return {
+            "move_applicable": False,
+            "move_safety": "red",
+            "move_badge": "BLINDAGEM GAMER & SAVES",
+            "move_btn_label": "🔒 Protegido (Jogos / Saves)",
+            "move_reason": f"BLOQUEADO pela Blindagem Gamer & Saves ({gamer_shield}): jogos, salvamentos e mods nunca são movidos ou excluídos.",
+            "move_dest": "",
+            "move_os_hard_blocked": True,
+            "move_env_var": None,
+        }
+
     # 1. Check local AI models first (.ollama / .cache\huggingface) -> GREEN (with env var migration!)
     ai_mig = _detect_ai_migration_meta(norm)
     if ai_mig["can_migrate_to_d"]:
@@ -559,12 +656,12 @@ def classify_move_to_d(
             "move_env_var": None,
         }
 
-    # 3. GREEN — Videos, Images, ISOs, Installers, .pkg, Old Downloads
+    # 3. GREEN — Videos, Images, ISOs, Installers, .pkg, Old Downloads (NEVER Gamer/Saves!)
     if (
         (not is_dir and ext in MOVE_GREEN_EXTS)
         or (is_dir and name_l in MOVE_GREEN_FOLDER_NAMES)
         or (in_downloads and days_since_access >= 15)
-        or category in ("Mídia/Vídeos", "Instaladores/ISO", "Instaladores Antigos", "Modelos IA / Jogos")
+        or category in ("Mídia/Vídeos", "Instaladores/ISO", "Instaladores Antigos")
     ):
         return {
             "move_applicable": True,
@@ -610,6 +707,12 @@ def move_item_to_hd_d(source_path: str, force: bool = False) -> Dict[str, Any]:
 
     if is_os_hard_locked(norm_src):
         raise PermissionError(f"Bloqueio Crítico do SO: '{norm_src}' não pode ser movido do SSD C:.")
+
+    gamer_shield = is_gamer_saves_protected(norm_src)
+    if gamer_shield:
+        raise PermissionError(
+            f"BLOQUEADO pela Blindagem Gamer & Saves ({gamer_shield}): pastas de jogos, saves e mods não podem ser movidas."
+        )
 
     base_low = os.path.basename(norm_src.rstrip("\\")).lower()
     if base_low == "pagefile.sys":
@@ -703,10 +806,10 @@ def move_item_to_hd_d(source_path: str, force: bool = False) -> Dict[str, Any]:
     }
 
 
-def _enrich_cards_with_ollama(cards: List[Dict[str, Any]]) -> Tuple[str, Optional[str]]:
+def _enrich_cards_with_nvidia(cards: List[Dict[str, Any]]) -> Tuple[str, Optional[str]]:
     """
-    Optionally polishes the top advisor cards in a single fast Ollama call
-    (keep_alive="2m", think=False). Falls back cleanly to Python templates if offline.
+    Polishes the top advisor cards in a single fast NVIDIA API call (/v1/chat/completions).
+    Falls back cleanly to local Python heuristic templates if offline or API fails.
     """
     if not cards:
         return "heuristic", None
@@ -729,15 +832,15 @@ def _enrich_cards_with_ollama(cards: List[Dict[str, Any]]) -> Tuple[str, Optiona
         + "\nRetorne somente o JSON."
     )
 
-    ai_json, model_used = query_ollama_json(user_prompt, system_prompt, timeout=10.0)
+    ai_json, model_used = query_nvidia_json(user_prompt, system_prompt, timeout=14.0)
     if ai_json and isinstance(ai_json.get("tips"), dict):
         tips_map = ai_json["tips"]
         for card in top_sample:
             tip = tips_map.get(card["id"])
             if isinstance(tip, str) and len(tip.strip()) >= 12:
                 card["ai_tip"] = tip.strip()
-                card["ai_source"] = "ollama"
-        return "ollama", model_used
+                card["ai_source"] = "nvidia"
+        return "nvidia", model_used
 
     return "heuristic", None
 
@@ -1197,6 +1300,10 @@ class SmartAdvisorEngine:
                     except OSError:
                         continue
 
+                    # Hard skip Gamer & Saves folders completely — NEVER suggest moving or deleting them!
+                    if is_gamer_saves_protected(cur):
+                        continue
+
                     # Check if this directory itself is a Protected Project or AI/Game folder
                     dir_name = os.path.basename(cur.rstrip("\\")) or cur
                     dev_markers = [e.name for e in entries if is_dev_marker_fn(e.name)]
@@ -1317,7 +1424,7 @@ class SmartAdvisorEngine:
                                 days = max(0, int((now - eff_ts) / 86400))
                                 entry_drive = os.path.splitdrive(entry.path)[0].upper()
                                 if st.st_size >= self.STALE_YELLOW_MIN_BYTES and days >= self.STALE_YELLOW_MIN_DAYS:
-                                    if entry.path.lower() not in seen_paths and not is_os_hard_locked(entry.path):
+                                    if entry.path.lower() not in seen_paths and not is_os_hard_locked(entry.path) and not is_gamer_saves_protected(entry.path):
                                         sz_s = _fmt_size(st.st_size)
                                         _add_unique(
                                             self._make_card(
@@ -1337,7 +1444,7 @@ class SmartAdvisorEngine:
                                         )
                                 # Large > 300 MB file on SSD C: — check exact move_safety BEFORE creating card (zero contradiction!)
                                 elif entry_drive == "C:" and st.st_size >= 300 * 1024 * 1024 and os.path.splitext(ename_l)[1] in MOVE_GREEN_EXTS:
-                                    if entry.path.lower() not in seen_paths and not is_os_hard_locked(entry.path):
+                                    if entry.path.lower() not in seen_paths and not is_os_hard_locked(entry.path) and not is_gamer_saves_protected(entry.path):
                                         sz_s = _fmt_size(st.st_size)
                                         cat_guess = (
                                             "Mídia/Vídeos"
@@ -1382,7 +1489,7 @@ class SmartAdvisorEngine:
                                     stack.append((entry.path, depth + 1))
                                 elif depth == max_depth:
                                     # Evaluate leaf folder for stale yellow (> 500 MB & > 60 days)
-                                    if not is_os_hard_locked(entry.path) and not ai_game_match_fn(entry.path):
+                                    if not is_os_hard_locked(entry.path) and not ai_game_match_fn(entry.path) and not is_gamer_saves_protected(entry.path):
                                         sz, _fc, lts = _quick_dir_size_and_age(entry.path, max_entries=3000)
                                         days = max(0, int((now - lts) / 86400)) if lts > 0 else 0
                                         if sz >= self.STALE_YELLOW_MIN_BYTES and days >= self.STALE_YELLOW_MIN_DAYS:
@@ -1405,11 +1512,10 @@ class SmartAdvisorEngine:
                         except OSError:
                             continue
 
-            # Also explicitly check %USERPROFILE%\.cache\huggingface and %USERPROFILE%\.ollama
+            # Also explicitly check %USERPROFILE%\.cache\huggingface and %USERPROFILE%\.ollama (AI models only; Gamer/Saves never suggested)
             for special_path, special_label in (
                 (user_profile / ".ollama", "Modelos IA Local (.ollama)"),
                 (user_profile / ".cache" / "huggingface", "Modelos IA (HuggingFace)"),
-                (Path("D:\\jogos ps4"), "Biblioteca Jogos PS4 (D:\\jogos ps4)"),
             ):
                 sp_norm = _norm(str(special_path))
                 if special_path.exists() and sp_norm.lower() not in seen_paths:
@@ -1460,7 +1566,14 @@ class SmartAdvisorEngine:
                 keeper_path, _keeper_name, _ = copies[0]
                 keeper_drive = os.path.splitdrive(keeper_path)[0].upper()
                 for dup_path, dup_name, dup_mtime in copies[1:]:
-                    if is_os_hard_locked(dup_path):
+                    dup_low = _norm(dup_path).lower()
+                    if (
+                        is_os_hard_locked(dup_path)
+                        or is_gamer_saves_protected(dup_path)
+                        or ai_game_match_fn(dup_path)
+                        or any(k in dup_low for k in AI_FOLDER_KEYWORDS)
+                        or "ia_portatil" in dup_low
+                    ):
                         continue
                     dup_drive = os.path.splitdrive(dup_path)[0].upper()
                     sz_s = _fmt_size(sz)
@@ -1528,11 +1641,11 @@ class SmartAdvisorEngine:
             cards.sort(key=_curator_rank)
             cards = cards[:80]
 
-            # Step 5: Optional fast Ollama refinement (keep_alive="2m", think=False)
+            # Step 5: Fast external NVIDIA API refinement (with safe local heuristic fallback)
             with job._lock:
-                job.phase = "4/4 Redigindo explicações claras com IA local (keep_alive: 2m)..."
+                job.phase = "4/4 Redigindo explicações claras via NVIDIA API..."
 
-            ai_src, ai_mod = _enrich_cards_with_ollama(cards)
+            ai_src, ai_mod = _enrich_cards_with_nvidia(cards)
 
             with job._lock:
                 job.cards = cards

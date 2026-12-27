@@ -39,6 +39,29 @@ DOWNLOAD_INSPECT_EXTENSIONS: Set[str] = {
     ".7z",
 }
 
+GAMER_PROTECTED_FILENAME_KEYWORDS: Tuple[str, ...] = (
+    "gta5",
+    "gtav",
+    "gta v",
+    "grand theft auto",
+    "rockstar",
+    "scripthook",
+    "script hook",
+    "menyoo",
+    "plutonium",
+    "black ops",
+    "t6mp",
+    "t6zm",
+    "farcry3",
+    "far cry 3",
+    "most wanted",
+    "nfsmw",
+    "pcsx2",
+    "god of war",
+    "memcard",
+    "sstates",
+)
+
 SUSPICIOUS_PATH_FRAGMENTS: Tuple[str, ...] = (
     "\\appdata\\local\\temp\\",
     "\\windows\\temp\\",
@@ -301,6 +324,9 @@ def list_recent_downloads(limit: int = 15) -> Dict[str, Any]:
                         ext = os.path.splitext(entry.name)[1].lower()
                         if ext not in DOWNLOAD_INSPECT_EXTENSIONS:
                             continue
+                        low_name = entry.name.lower()
+                        if any(kw in low_name for kw in GAMER_PROTECTED_FILENAME_KEYWORDS):
+                            continue
                         st = entry.stat(follow_symlinks=False)
                         mtime = float(st.st_mtime)
                         found.append(
@@ -547,7 +573,7 @@ def terminate_process_manual(pid: int, protected_exes: Set[str]) -> Dict[str, An
 # =============================================================================
 
 
-def _get_directx_shader_dirs() -> List[Path]:
+def _get_directx_shader_dirs(include_amd_gl_vk: bool = False) -> List[Path]:
     local_app = Path(os.environ.get("LOCALAPPDATA", ""))
     candidates = [
         local_app / "D3DSCache",
@@ -555,12 +581,17 @@ def _get_directx_shader_dirs() -> List[Path]:
         local_app / "AMD" / "DxCache",
         local_app / "Intel" / "ShaderCache",
     ]
+    if include_amd_gl_vk:
+        candidates.extend([
+            local_app / "AMD" / "GLCache",
+            local_app / "AMD" / "VkCache",
+        ])
     return [d for d in candidates if d.exists() and d.is_dir()]
 
 
-def measure_directx_shader_cache() -> Dict[str, Any]:
-    """Measures temporary DirectX Shader Cache size without touching saves or D:\\jogos ps4."""
-    dirs = _get_directx_shader_dirs()
+def measure_directx_shader_cache(include_amd_gl_vk: bool = True) -> Dict[str, Any]:
+    """Measures temporary DirectX / AMD (DX + GL + VK) Shader Cache size without touching saves or D:\\jogos ps4."""
+    dirs = _get_directx_shader_dirs(include_amd_gl_vk=include_amd_gl_vk)
     total_bytes = 0
     total_files = 0
     for d in dirs:
@@ -592,15 +623,16 @@ def measure_directx_shader_cache() -> Dict[str, Any]:
         "size_mb": round(total_bytes / (1024 ** 2), 1),
         "size_str": _fmt_size(total_bytes),
         "file_count": total_files,
+        "includes_amd_gl_vk": include_amd_gl_vk,
     }
 
 
-def clean_directx_shader_cache_safe() -> Dict[str, Any]:
+def clean_directx_shader_cache_safe(include_amd_gl_vk: bool = True) -> Dict[str, Any]:
     """
-    Cleans temporary DirectX Shader Cache files safely (skips locked/in-use files,
-    never touches game saves or D:\\jogos ps4).
+    Cleans temporary DirectX & AMD (DxCache, GLCache, VkCache) Shader Cache files safely
+    (skips locked/in-use files, never touches game saves or D:\\jogos ps4 / E:\\).
     """
-    dirs = _get_directx_shader_dirs()
+    dirs = _get_directx_shader_dirs(include_amd_gl_vk=include_amd_gl_vk)
     freed_bytes = 0
     removed_files = 0
     now = time.time()
@@ -641,4 +673,197 @@ def clean_directx_shader_cache_safe() -> Dict[str, Any]:
         "freed_mb": round(freed_bytes / (1024 ** 2), 1),
         "freed_str": _fmt_size(freed_bytes),
         "files_removed": removed_files,
+        "includes_amd_gl_vk": include_amd_gl_vk,
     }
+
+
+# =============================================================================
+# 5. GAME MODE 1-CLICK + AUTOMATIC CPU PRIORITY BOOST (RYZEN / RADEON)
+# =============================================================================
+
+HIGH_PERF_POWER_GUID = "8c5e7fda-e8bf-4a96-9a85-a6e23a8c635c"
+BALANCED_POWER_GUID = "381b4222-f694-41f0-9685-ff5bb260df2e"
+
+
+class GameModeController:
+    """
+    1-Click Game Mode with automatic reversible restoration:
+    - Closes idle background processes (KNOWN_BACKGROUND_IDLE_TARGETS, never touching protected AI/Dev/Windows/visible apps)
+    - Purges Windows Standby List
+    - Switches power plan to High Performance (restores previous/Balanced on disable)
+    - Runs lightweight CPU Priority Boost loop: elevates active games/emulators to HIGH_PRIORITY_CLASS
+      and lowers non-critical background processes to BELOW_NORMAL_PRIORITY_CLASS.
+    """
+
+    def __init__(
+        self,
+        *,
+        idle_targets: Set[str],
+        protected_exes: Set[str],
+        gaming_exes: Set[str],
+        get_visible_pids_fn: Any,
+        purge_standby_fn: Any,
+    ) -> None:
+        self._idle_targets = idle_targets
+        self._protected_exes = protected_exes
+        self._gaming_exes = gaming_exes
+        self._get_visible_pids_fn = get_visible_pids_fn
+        self._purge_standby_fn = purge_standby_fn
+
+        self._lock = threading.RLock()
+        self._active = False
+        self._prev_power_guid: Optional[str] = None
+        self._closed_processes: List[str] = []
+        self._standby_freed_mb: float = 0.0
+        self._boosted_games: Dict[int, str] = {}
+        self._lowered_pids: Set[int] = set()
+        self._activated_at: Optional[str] = None
+        self._stop_event = threading.Event()
+        self._thread = threading.Thread(target=self._cpu_boost_loop, name="AeroDisk-GameMode-Boost", daemon=True)
+        self._thread.start()
+
+    def _run_powercfg(self, args: List[str]) -> Tuple[int, str]:
+        creationflags = getattr(subprocess, "CREATE_NO_WINDOW", 0x08000000)
+        try:
+            res = subprocess.run(
+                ["powercfg"] + args,
+                capture_output=True,
+                text=True,
+                timeout=10,
+                creationflags=creationflags,
+                encoding="utf-8",
+                errors="ignore",
+            )
+            return res.returncode, (res.stdout or "").strip()
+        except Exception:
+            return -1, ""
+
+    def _get_active_power_guid(self) -> Optional[str]:
+        import re
+        code, out = self._run_powercfg(["/getactivescheme"])
+        if code == 0 and out:
+            m = re.search(r"([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})", out)
+            if m:
+                return m.group(1).lower()
+        return None
+
+    def _apply_cpu_priority_pass(self) -> None:
+        my_pid = os.getpid()
+        active_games: Dict[int, str] = {}
+        for proc in psutil.process_iter(["pid", "name"]):
+            try:
+                pid = proc.info["pid"]
+                pname = (proc.info.get("name") or "").strip()
+                pl = pname.lower()
+                if pid <= 4 or pid == my_pid:
+                    continue
+                if pl in self._gaming_exes:
+                    active_games[pid] = pname
+                    try:
+                        if proc.nice() != psutil.HIGH_PRIORITY_CLASS:
+                            proc.nice(psutil.HIGH_PRIORITY_CLASS)
+                    except (psutil.AccessDenied, psutil.NoSuchProcess, OSError):
+                        pass
+                elif self._active and pl in self._idle_targets and pl not in self._protected_exes:
+                    try:
+                        if proc.nice() == psutil.NORMAL_PRIORITY_CLASS:
+                            proc.nice(psutil.BELOW_NORMAL_PRIORITY_CLASS)
+                            with self._lock:
+                                self._lowered_pids.add(pid)
+                    except (psutil.AccessDenied, psutil.NoSuchProcess, OSError):
+                        pass
+            except (psutil.NoSuchProcess, psutil.AccessDenied, psutil.ZombieProcess):
+                continue
+
+        with self._lock:
+            self._boosted_games = active_games
+
+    def _cpu_boost_loop(self) -> None:
+        while not self._stop_event.wait(4.0):
+            try:
+                self._apply_cpu_priority_pass()
+            except Exception:
+                continue
+
+    def _restore_priorities(self) -> None:
+        with self._lock:
+            pids_to_restore = set(self._boosted_games.keys()) | set(self._lowered_pids)
+            self._lowered_pids.clear()
+        for pid in pids_to_restore:
+            try:
+                p = psutil.Process(pid)
+                p.nice(psutil.NORMAL_PRIORITY_CLASS)
+            except (psutil.NoSuchProcess, psutil.AccessDenied, OSError):
+                continue
+
+    def toggle(self, enable: bool) -> Dict[str, Any]:
+        with self._lock:
+            if enable:
+                self._prev_power_guid = self._get_active_power_guid()
+                code, _ = self._run_powercfg(["/setactive", HIGH_PERF_POWER_GUID])
+                if code != 0:
+                    # Fallback: duplicate high performance scheme if hidden on OEM laptops
+                    d_code, d_out = self._run_powercfg(["/duplicatescheme", HIGH_PERF_POWER_GUID])
+                    if d_code == 0 and d_out:
+                        import re
+                        m = re.search(r"([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})", d_out)
+                        if m:
+                            self._run_powercfg(["/setactive", m.group(1)])
+
+                # Close idle background processes safely (never close visible windows or protected apps)
+                visible_pids = self._get_visible_pids_fn()
+                closed: List[str] = []
+                my_pid = os.getpid()
+                for proc in psutil.process_iter(["pid", "name"]):
+                    try:
+                        pid = proc.info["pid"]
+                        pname = (proc.info.get("name") or "").strip()
+                        pl = pname.lower()
+                        if pid <= 4 or pid == my_pid or pid in visible_pids:
+                            continue
+                        if pl in self._protected_exes or pl not in self._idle_targets:
+                            continue
+                        proc.terminate()
+                        try:
+                            proc.wait(timeout=1.2)
+                        except psutil.TimeoutExpired:
+                            proc.kill()
+                        closed.append(pname)
+                    except (psutil.NoSuchProcess, psutil.AccessDenied, psutil.ZombieProcess, OSError):
+                        continue
+
+                sb = self._purge_standby_fn()
+                self._closed_processes = sorted(set(closed))
+                self._standby_freed_mb = float(sb.get("ram_freed_mb", 0.0))
+                self._active = True
+                self._activated_at = datetime.now().strftime("%H:%M:%S")
+                self._apply_cpu_priority_pass()
+                msg = (
+                    f"🎮 Modo Jogo ATIVADO! {len(self._closed_processes)} app(s) ocioso(s) fechado(s), "
+                    f"Standby List purgada (+{self._standby_freed_mb:.0f} MB), Alto Desempenho e Boost de CPU ativos."
+                )
+            else:
+                target_guid = self._prev_power_guid or BALANCED_POWER_GUID
+                code, _ = self._run_powercfg(["/setactive", target_guid])
+                if code != 0:
+                    self._run_powercfg(["/setactive", BALANCED_POWER_GUID])
+                self._active = False
+                self._restore_priorities()
+                msg = "Modo Jogo DESATIVADO — plano de energia Equilibrado e prioridades de CPU restaurados."
+
+        status = self.get_status()
+        status["message"] = msg
+        return status
+
+    def get_status(self) -> Dict[str, Any]:
+        with self._lock:
+            return {
+                "active": self._active,
+                "activated_at": self._activated_at,
+                "closed_processes_count": len(self._closed_processes),
+                "closed_processes": list(self._closed_processes),
+                "standby_freed_mb": self._standby_freed_mb,
+                "boosted_games": list(self._boosted_games.values()),
+                "boosted_games_count": len(self._boosted_games),
+                "cpu_boost_enabled": True,
+            }

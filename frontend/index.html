@@ -126,17 +126,17 @@
             <span class="pulse-dot green"></span>
             <span>Blindagem IA &amp; Dev Ativa</span>
           </div>
-          <p class="shield-mini-desc">Ollama, Llama, Docker/WSL, Next.js/Vercel, .ollama, HuggingFace e D:\jogos ps4 protegidos.</p>
+          <p class="shield-mini-desc">Ollama, Llama, Docker/WSL, Next.js/Vercel, .ollama, HuggingFace, Jogos PC/PS4 (D:), Saves &amp; Mods protegidos.</p>
         </div>
 
-        <div class="ollama-badge" id="ollama-badge" title="Status do serviço local Ollama (keep_alive: 2m) e consumo real de RAM">
+        <div class="ollama-badge" id="ollama-badge" title="Motor de IA na nuvem via NVIDIA API (zero consumo de RAM local)">
           <div class="ollama-badge-top">
-            <span class="pulse-dot indigo" id="ollama-dot"></span>
-            <span id="ollama-badge-text">Verificando Ollama local...</span>
+            <span class="pulse-dot emerald" id="ollama-dot"></span>
+            <span id="ollama-badge-text">IA: NVIDIA API</span>
           </div>
           <div class="ollama-ram-row">
-            <span class="ollama-ram-label">RAM em uso:</span>
-            <span class="ollama-ram-val" id="ollama-ram-live">--</span>
+            <span class="ollama-ram-label">Modelo:</span>
+            <span class="ollama-ram-val" id="ollama-ram-live">nemotron-3.5-lightning</span>
           </div>
         </div>
 
@@ -241,7 +241,13 @@
               <h2>Otimização Total &amp; Diagnóstico Instantâneo</h2>
               <p class="subtitle">Varredura leve automática ao abrir (zero exclusões automáticas). Itens 🔴 Vermelhos, projetos ativos, IA/Dev e D:\jogos ps4 100% blindados.</p>
             </div>
-            <button class="btn-glass compact" id="btn-refresh-startup-diag" title="Atualizar diagnóstico rápido">🔄 Reanalisar</button>
+            <div class="total-opt-header-actions">
+              <button class="btn-game-mode" id="btn-game-mode-toggle" title="Fecha apps ociosos, purga Standby List, ativa Alto Desempenho e Boost de CPU para jogos">
+                <span id="game-mode-icon">🎮</span>
+                <span id="game-mode-label">Modo Jogo 1-Clique</span>
+              </button>
+              <button class="btn-glass compact" id="btn-refresh-startup-diag" title="Atualizar diagnóstico rápido">🔄 Reanalisar</button>
+            </div>
           </div>
 
           <!-- 4 Startup Diagnostic Summary Tags -->
@@ -317,7 +323,10 @@
             <div class="progress-track">
               <div class="progress-bar cyan" id="total-opt-bar" style="width: 5%"></div>
             </div>
-            <ul class="phase-checklist" id="total-opt-phases"></ul>
+            <details class="phase-accordion" id="total-opt-accordion">
+              <summary class="phase-accordion-summary">Ver detalhes das 5 fases ▾</summary>
+              <ul class="phase-checklist" id="total-opt-phases"></ul>
+            </details>
           </div>
 
           <!-- Consolidated 1-Screen Final Summary -->
@@ -835,7 +844,7 @@
               <div class="ai-verdict-card hidden" id="insp-ai-card">
                 <div class="ai-verdict-header">
                   <span class="ai-risk-pill" id="insp-ai-risk">--</span>
-                  <span class="ai-engine-tag" id="insp-ai-engine">Ollama (2m)</span>
+                  <span class="ai-engine-tag" id="insp-ai-engine">NVIDIA API</span>
                 </div>
                 <div class="ai-verdict-row">
                   <label>O que é</label>
@@ -1303,6 +1312,7 @@
     <div class="smart-footer-actions">
       <button class="btn-footer-clean hidden" id="btn-footer-clean-best">🧹 Limpar Melhores Opções</button>
       <button class="btn-glass compact" id="btn-footer-rescan" title="Reanalisar SSD C: e Disco D:">🔄</button>
+      <button class="btn-glass compact" id="btn-footer-hide" title="Ocultar barra inferior">✕</button>
     </div>
   </footer>
 

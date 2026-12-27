@@ -621,9 +621,19 @@ html, body {
 .disk-stats {
   display: flex;
   justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: nowrap;
+  white-space: nowrap;
   font-family: var(--font-mono);
-  font-size: 11px;
+  font-size: 11.5px;
   color: var(--text-secondary);
+}
+
+.disk-stats span {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .text-emerald {
@@ -2019,8 +2029,9 @@ html, body {
 /* Toasts */
 .toast-container {
   position: fixed;
+  top: 16px;
   right: 20px;
-  bottom: 20px;
+  bottom: auto;
   z-index: 999;
   display: flex;
   flex-direction: column;
@@ -3164,11 +3175,71 @@ html, body {
    ============================================================================ */
 
 .main-content {
-  padding-bottom: 64px;
+  padding-bottom: 110px;
 }
 
 .toast-container {
-  bottom: 72px;
+  top: 16px;
+  right: 20px;
+  bottom: auto;
+}
+
+.total-opt-header-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
+.btn-game-mode {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 7px 12px;
+  border-radius: 9px;
+  border: 1px solid rgba(139, 92, 246, 0.45);
+  background: rgba(139, 92, 246, 0.14);
+  color: #e9d5ff;
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+  transition: all 0.2s ease;
+  white-space: nowrap;
+}
+
+.btn-game-mode:hover:not(:disabled) {
+  background: rgba(139, 92, 246, 0.28);
+  border-color: rgba(167, 139, 250, 0.75);
+  box-shadow: 0 0 14px rgba(139, 92, 246, 0.35);
+}
+
+.btn-game-mode.active {
+  background: linear-gradient(135deg, rgba(16, 185, 129, 0.26), rgba(139, 92, 246, 0.28));
+  border-color: rgba(52, 211, 153, 0.8);
+  color: #a7f3d0;
+  box-shadow: 0 0 18px rgba(16, 185, 129, 0.35);
+}
+
+.phase-accordion {
+  margin-top: 8px;
+}
+
+.phase-accordion-summary {
+  cursor: pointer;
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--text-secondary);
+  user-select: none;
+  padding: 4px 2px;
+  list-style: none;
+}
+
+.phase-accordion-summary::-webkit-details-marker {
+  display: none;
+}
+
+.phase-accordion-summary:hover {
+  color: var(--text-primary);
 }
 
 .guided-badges-row {

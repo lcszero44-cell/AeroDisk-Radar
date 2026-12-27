@@ -28,6 +28,9 @@
 - **Migração Segura SSD C: → HDD D:** com *Directory Junctions* atômicas — move pastas pesadas (IA, caches, jogos) mantendo os caminhos originais funcionando
 - **Diagnóstico Local com IA (Ollama)** — explica riscos, encontra duplicatas gigantes (>500 MB) e diagnostica lentidão via LLM local
 - **Piloto Automático de RAM** — monitora a cada 10s e alivia memória automaticamente acima de 85%
+- **Modo Jogo 1-Clique & Boost Automático de CPU** — fecha processos ociosos, purga Standby List, ativa plano Alto Desempenho (`powercfg`, reversível ao desativar) e eleva automaticamente jogos/emuladores (`gta5.exe`, `pcsx2-qt.exe`, `t6mp.exe`, etc.) para `HIGH_PRIORITY_CLASS`
+- **Blindagem Gamer & IA (C:, D: e HD Externo E:)** — hard-block real contra exclusão/movimentação de modelos locais (`.ollama`, `huggingface`, `E:\IA_Portatil`), jogos PC/PS4, emuladores, mods e saves (sem fallback silencioso para exclusão permanente)
+- **Limpeza Completa de Shaders AMD/DirectX** — limpa com segurança `D3DSCache`, `AMD\DxCache`, `AMD\GLCache` e `AMD\VkCache` (ideal para GPUs Radeon e emuladores)
 - **Modo Turbo** — alterna plano de energia para "Alto Desempenho" e pausa serviços de indexação (WSearch, SysMain)
 - **Agendamento Semanal** — limpeza automática só de itens "Verdes" via Task Scheduler do Windows
 
@@ -179,13 +182,22 @@ flowchart TB
 | **%TEMP% / Windows Temp** | Arquivos temporários de usuário e sistema | `send2trash` (Lixeira) |
 | **Thumbnails / IconCache** | `thumbcache_*.db`, `iconcache.db` | Reconstruídos automaticamente pelo Windows |
 | **Logs / Crash Dumps** | `*.log`, `*.dmp`, `*.wer` > 7 dias | Lixeira |
-| **GPU Shader Caches** | NVIDIA (`NV_Cache`), AMD (`ShaderCache`), Intel | Lixeira — reconstruídos no próximo uso |
+| **GPU Shader Caches** | DirectX (`D3DSCache`), NVIDIA (`DXCache`/`NV_Cache`), AMD (`DxCache`, `GLCache`, `VkCache`), Intel | Remoção segura (pula arquivos em uso) — reconstruídos no próximo uso |
 | **Lixeira** | Esvaziamento controlado | `SHEmptyRecycleBinW` (Shell API) |
 | **Caches Dev Órfãos** | `node_modules`, `.next`, `venv`, `__pycache__`, `target`, `dist` de pastas sem `package.json`/`.git` | Detecção de órfão + Lixeira |
 
 - **Dry-Run obrigatório** antes de qualquer execução real
 - **Ponto de restauração automático** (VSSAPI) antes de limpar
 - **Relatório final:** MB/GB liberados, arquivos removidos, breakdown por categoria
+
+</details>
+
+<details open>
+<summary><strong>🎮 Modo Jogo 1-Clique & Boost Automático de CPU</strong></summary>
+
+- **1-Clique Reversível:** Fecha processos ociosos em segundo plano (`KNOWN_BACKGROUND_IDLE_TARGETS`, preservando janelas visíveis e escudos), purga a Standby List via `NtSetSystemInformation` e ativa o plano **Alto Desempenho** (`powercfg`), restaurando o plano anterior/Equilibrado ao desativar.
+- **Boost Automático de Prioridade de CPU:** Monitor leve em segundo plano detecta jogos e emuladores protegidos (`gta5.exe`, `pcsx2-qt.exe`, `t6mp.exe`, `farcry3.exe`, etc.), eleva sua prioridade para `HIGH_PRIORITY_CLASS` e rebaixa processos ociosos para `BELOW_NORMAL_PRIORITY_CLASS`.
+- **Shaders AMD (DX + OpenGL + Vulkan):** Suporte completo à limpeza segura de `D3DSCache`, `AMD\DxCache`, `AMD\GLCache` e `AMD\VkCache` para reduzir engasgos em GPUs Radeon e emuladores como PCSX2.
 
 </details>
 
@@ -235,7 +247,7 @@ flowchart TB
 | **Desenvolvimento** | `code.exe`, `node.exe`, `python.exe`, `git.exe`, `pnpm.exe`, `npm.exe` |
 | **Windows Core** | `explorer.exe`, `lsass.exe`, `csrss.exe`, `dwm.exe`, `winlogon.exe`, `services.exe` |
 | **Navegadores** | `chrome.exe`, `msedge.exe`, `firefox.exe`, `brave.exe`, `opera.exe` |
-| **Jogos / Steam** | `steam.exe`, `steamwebhelper.exe`, `GameOverlayUI.exe` + whitelist custom |
+| **Jogos / Emuladores / Saves** | `gta5.exe`, `pcsx2-qt.exe`, `t6mp.exe`, `farcry3.exe` + Blindagem de pastas em `D:\` e HD externo `E:\` (`E:\IA_Portatil`, `jogos ps4`, `Jogos`, `steam`, `Rockstar Games`, `Goldberg`, `PCSX2`) |
 
 > Configure sua **Whitelist** em Configurações → adiciona proteção extra para seus apps críticos.
 

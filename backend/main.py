@@ -40,6 +40,7 @@ from backend.advisor import (
     _detect_ai_migration_meta,
     advisor_engine,
     classify_move_to_d,
+    is_gamer_saves_protected,
     migrate_ai_models_to_d,
     move_item_to_hd_d,
 )
@@ -47,8 +48,7 @@ from backend.ai_diagnostics import (
     analyze_path_with_ai,
     diagnose_bottleneck_with_ai,
     duplicate_scanner,
-    get_ollama_ram_usage,
-    get_ollama_status,
+    get_ai_status,
 )
 from backend.kernel_storage import (
     create_restore_point_safe,
@@ -71,6 +71,7 @@ from backend.system_extras import (
     toggle_startup_item,
 )
 from backend.security_gaming import (
+    GameModeController,
     clean_directx_shader_cache_safe,
     defender_manager,
     find_mpcmdrun_exe,
@@ -297,18 +298,35 @@ CORE_WINDOWS_PROTECTED: Set[str] = {
     "aerodiskradar.exe",
 }
 
+PERMANENT_GAMING_PROTECTED: Set[str] = {
+    "gta5.exe",
+    "gtavlauncher.exe",
+    "playgtav.exe",
+    "plutonium-bootstrapper-win32.exe",
+    "t6mp.exe",
+    "t6zm.exe",
+    "farcry3.exe",
+    "farcry3_d3d11.exe",
+    "speed.exe",
+    "pcsx2-qt.exe",
+    "pcsx2.exe",
+}
+
 ALL_PERMANENT_PROTECTED: Set[str] = (
-    CORE_WINDOWS_PROTECTED | PERMANENT_AI_DOCKER_PROTECTED | PERMANENT_DEV_WEB_PROTECTED
+    CORE_WINDOWS_PROTECTED
+    | PERMANENT_AI_DOCKER_PROTECTED
+    | PERMANENT_DEV_WEB_PROTECTED
+    | PERMANENT_GAMING_PROTECTED
 )
 
-# Keep hot in RAM during EmptyWorkingSet so local LLM inference & containers stay at peak token speed
+# Keep hot in RAM during EmptyWorkingSet so local LLM inference, containers & active games stay at peak speed
 KEEP_HOT_IN_RAM_EXES: Set[str] = {
     "ollama.exe",
     "ollama_llama_server.exe",
     "llama-server.exe",
     "vmmem",
     "vmmemwsl",
-}
+} | PERMANENT_GAMING_PROTECTED
 
 DEFAULT_USER_WHITELIST: Set[str] = {
     "chrome.exe",
@@ -433,18 +451,68 @@ def _is_dev_project_marker(entry_name: str) -> bool:
     return any(nl.startswith(prefix) for prefix in DEV_PROJECT_PREFIX_MARKERS)
 
 
-# Explicitly Protected AI Model & Game Directories
+# Explicitly Protected AI Model, PC/PS4 Games, Saves & Mods Directories
 def _get_protected_ai_game_roots() -> List[Tuple[str, str]]:
     user_profile = os.environ.get("USERPROFILE", str(Path.home()))
+    local_app = os.environ.get("LOCALAPPDATA", os.path.join(user_profile, "AppData", "Local"))
+    docs_dir = os.path.join(user_profile, "Documents")
     roots = [
         (os.path.normpath(os.path.join(user_profile, ".ollama")).lower(), "Modelos IA Local (.ollama)"),
         (os.path.normpath(os.path.join(user_profile, ".cache", "huggingface")).lower(), "Modelos IA (HuggingFace)"),
         (os.path.normpath(r"D:\jogos ps4").lower(), "Biblioteca Jogos PS4 (D:\\jogos ps4)"),
+        (os.path.normpath(r"D:\Jogos").lower(), "Biblioteca Jogos PC (D:\\Jogos)"),
+        (os.path.normpath(r"D:\steam").lower(), "Biblioteca Steam (D:\\steam)"),
+        (os.path.normpath(r"E:\jogos ps4").lower(), "Biblioteca Jogos PS4 (E:\\jogos ps4)"),
+        (os.path.normpath(r"E:\Jogos").lower(), "Biblioteca Jogos PC (E:\\Jogos)"),
+        (os.path.normpath(r"E:\steam").lower(), "Biblioteca Steam (E:\\steam)"),
+        (os.path.normpath(r"E:\IA_Portatil").lower(), "Modelos IA Portátil (E:\\IA_Portatil)"),
+        (os.path.normpath(os.path.join(docs_dir, "Rockstar Games")).lower(), "Saves & Mods (Rockstar Games / GTA V)"),
+        (os.path.normpath(os.path.join(docs_dir, "My Games")).lower(), "Saves & Configs (My Games)"),
+        (os.path.normpath(os.path.join(docs_dir, "NFS Most Wanted")).lower(), "Saves (NFS Most Wanted 2005)"),
+        (os.path.normpath(os.path.join(docs_dir, "PCSX2")).lower(), "Saves & Memcards (PCSX2 / PS2)"),
+        (os.path.normpath(os.path.join(local_app, "Plutonium")).lower(), "Plutonium / BO2 Dados & Mods"),
+        (os.path.normpath(os.path.join(local_app, "Rockstar Games")).lower(), "Rockstar Games Local Data"),
+        (os.path.normpath(os.path.join(local_app, "PCSX2")).lower(), "PCSX2 Emulador & Saves"),
     ]
     return roots
 
 
 PROTECTED_AI_GAME_ROOTS: List[Tuple[str, str]] = _get_protected_ai_game_roots()
+
+PROTECTED_GAME_D_KEYWORDS: Tuple[str, ...] = (
+    "jogos ps4",
+    "\\jogos\\",
+    "gta v",
+    "gtav",
+    "grand theft auto",
+    "black ops",
+    "plutonium",
+    "far cry 3",
+    "farcry3",
+    "need for speed",
+    "most wanted",
+    "nfsmw",
+    "pcsx2",
+    "god of war",
+    "steamlibrary",
+    "epic games",
+)
+
+PROTECTED_SAVES_MODS_KEYWORDS: Tuple[str, ...] = (
+    "rockstar games",
+    "my games",
+    "\\plutonium",
+    "\\pcsx2",
+    "\\memcards",
+    "\\sstates",
+    "script hook v",
+    "scripthookv",
+    "menyoo",
+    "nfs most wanted",
+    "saved games",
+    "goldberg socialclub emu saves",
+    "\\socialclub",
+)
 
 
 def _match_ai_game_protection(norm_path: str) -> Optional[str]:
@@ -453,6 +521,20 @@ def _match_ai_game_protection(norm_path: str) -> Optional[str]:
         r = root.rstrip("\\")
         if low == r or low.startswith(r + "\\"):
             return label
+
+    # Protect saves & mods anywhere under Documents, LocalAppData, AppData or D:\
+    if any(kw in low for kw in PROTECTED_SAVES_MODS_KEYWORDS):
+        return "Blindagem Gamer (Saves / Mods / Emulador)"
+
+    # Protect any PC/PS4 game or local AI folder on drive D:\ or external drive E:\
+    if low.startswith("d:\\") or low.startswith("e:\\"):
+        low_padded = low + "\\"
+        if any(kw in low_padded for kw in PROTECTED_GAME_D_KEYWORDS):
+            drive_lbl = "D:" if low.startswith("d:\\") else "E:"
+            return f"Blindagem Gamer (Jogos PC/PS4 no Disco {drive_lbl})"
+        if any(kw in low_padded for kw in ("ollamamodels", ".ollama", "huggingface", "ia_portatil")):
+            return "Blindagem Modelos IA Locais (Disco D:/E:)"
+
     return None
 
 
@@ -2672,6 +2754,14 @@ def delete_path_permanently(
     if (norm.lower() in CRITICAL_NO_DELETE_PATHS) or (lower in CRITICAL_NO_DELETE_PATHS):
         raise PermissionError(f"Proteção Crítica: '{norm}' é uma raiz ou diretório essencial do sistema e não pode ser excluído.")
 
+    gamer_shield = is_gamer_saves_protected(norm)
+    if gamer_shield:
+        raise PermissionError(f"BLOQUEADO pela Blindagem Gamer & Saves ({gamer_shield}): '{norm}' não pode ser excluído.")
+
+    ai_game_shield = _match_ai_game_protection(norm)
+    if ai_game_shield:
+        raise PermissionError(f"BLOQUEADO pela Blindagem IA/Jogos ({ai_game_shield}): '{norm}' não pode ser excluído.")
+
     if not os.path.exists(norm):
         radar_engine.remove_from_cache_after_delete(norm)
         return {"deleted": True, "path": norm, "freed_bytes": 0, "method": "none", "message": "Item já não existia no disco."}
@@ -2685,21 +2775,32 @@ def delete_path_permanently(
             size_before = 0
 
     method_used = "permanent"
-    if use_trash and send2trash is not None:
+    if use_trash:
+        if send2trash is None:
+            return {
+                "deleted": False,
+                "partial": False,
+                "path": norm,
+                "method": "aborted",
+                "freed_bytes": 0,
+                "freed_gb": 0.0,
+                "freed_mb": 0.0,
+                "message": "Exclusão abortada por segurança: send2trash indisponível (nenhum arquivo foi apagado permanentemente).",
+            }
         try:
             send2trash(norm)
             method_used = "recycle_bin"
-        except Exception:
-            # Fallback to permanent deletion only if Recycle Bin rejects path (e.g. >260 chars or no trash bin)
-            if was_dir:
-                shutil.rmtree(norm, onerror=_handle_remove_readonly)
-            else:
-                try:
-                    os.chmod(norm, stat.S_IWRITE)
-                except OSError:
-                    pass
-                os.unlink(norm)
-            method_used = "permanent"
+        except Exception as exc:
+            return {
+                "deleted": False,
+                "partial": False,
+                "path": norm,
+                "method": "aborted",
+                "freed_bytes": 0,
+                "freed_gb": 0.0,
+                "freed_mb": 0.0,
+                "message": f"Exclusão abortada por segurança: Lixeira rejeitou o item ({exc}). Nenhum arquivo foi apagado permanentemente.",
+            }
     else:
         if was_dir:
             shutil.rmtree(norm, onerror=_handle_remove_readonly)
@@ -2853,7 +2954,6 @@ def api_telemetry(mode: str = Query("full", pattern="^(full|light)$")) -> Dict[s
     drives = _get_cached_drives(ttl=300.0 if is_light else 60.0)
     turbo = get_turbo_status(cache_ttl=120.0 if is_light else 30.0)
     active_downloads = _get_cached_active_downloads(ttl=600.0 if is_light else 300.0)
-    ollama_ram = get_ollama_ram_usage(cache_ttl=30.0 if is_light else 10.0)
 
     _TELEMETRY_HISTORY.append(
         {
@@ -2886,7 +2986,6 @@ def api_telemetry(mode: str = Query("full", pattern="^(full|light)$")) -> Dict[s
         "turbo": turbo,
         "ram_autopilot": ram_watchdog.get_status(),
         "active_downloads": active_downloads,
-        "ollama_ram": ollama_ram,
     }
 
 
@@ -3215,6 +3314,8 @@ def api_get_whitelist() -> Dict[str, Any]:
                 if key in PERMANENT_AI_DOCKER_PROTECTED
                 else "dev_web"
                 if key in PERMANENT_DEV_WEB_PROTECTED
+                else "gaming"
+                if key in PERMANENT_GAMING_PROTECTED
                 else "core"
                 if key in CORE_WINDOWS_PROTECTED
                 else "user"
@@ -3373,7 +3474,7 @@ class DuplicateBatchDeleteRequest(BaseModel):
 
 @app.get("/api/ai/status")
 def api_ai_status() -> Dict[str, Any]:
-    return get_ollama_status()
+    return get_ai_status()
 
 
 @app.post("/api/ai/analyze-path")
@@ -4030,6 +4131,34 @@ class TotalOptRunRequest(BaseModel):
 
 class RestartWindowsRequest(BaseModel):
     confirm: bool = Field(..., description="Deve ser true para confirmar reinício completo do Windows.")
+
+
+class GameModeToggleRequest(BaseModel):
+    enabled: bool
+
+
+game_mode_controller = GameModeController(
+    idle_targets=KNOWN_BACKGROUND_IDLE_TARGETS,
+    protected_exes=ALL_PERMANENT_PROTECTED,
+    gaming_exes=PERMANENT_GAMING_PROTECTED,
+    get_visible_pids_fn=get_visible_window_pids,
+    purge_standby_fn=purge_standby_list_native,
+)
+
+
+@app.get("/api/game-mode/status")
+def api_game_mode_status() -> Dict[str, Any]:
+    return game_mode_controller.get_status()
+
+
+@app.post("/api/game-mode/toggle")
+def api_game_mode_toggle(req: GameModeToggleRequest) -> Dict[str, Any]:
+    try:
+        res = game_mode_controller.toggle(req.enabled)
+        _invalidate_telemetry_caches(turbo=True)
+        return res
+    except Exception as exc:
+        raise HTTPException(status_code=500, detail=f"Erro ao alternar Modo Jogo: {exc}") from exc
 
 
 @app.get("/api/total-optimization/diagnostics")

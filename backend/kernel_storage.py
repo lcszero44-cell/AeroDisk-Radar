@@ -826,8 +826,26 @@ def run_advanced_system_cleanup(selected_ids: List[str], dry_run: bool = False) 
     # 5. WSL/Docker VHDX Compact
     if "wsl_compact" in selected_ids:
         vhdxs = _find_wsl_docker_vhdxs()
+        # Encerrar Docker Desktop antes de wsl --shutdown para evitar lock no docker-desktop-data.vhdx
+        docker_targets = {"docker desktop.exe", "com.docker.backend.exe", "com.docker.build.exe"}
+        docker_stopped = False
+        for proc in psutil.process_iter(["pid", "name"]):
+            try:
+                pname = (proc.info.get("name") or "").strip().lower()
+                if pname in docker_targets:
+                    proc.terminate()
+                    try:
+                        proc.wait(timeout=3.0)
+                    except psutil.TimeoutExpired:
+                        proc.kill()
+                    docker_stopped = True
+            except (psutil.NoSuchProcess, psutil.AccessDenied, psutil.TimeoutExpired, OSError):
+                continue
+        if docker_stopped:
+            time.sleep(1.5)
+
         _run_cmd(["wsl.exe", "--shutdown"], timeout=20)
-        time.sleep(1.0)
+        time.sleep(1.5)
         b_saved = 0
         compacted = 0
         for v in vhdxs:
@@ -839,7 +857,8 @@ def run_advanced_system_cleanup(selected_ids: List[str], dry_run: bool = False) 
                 dp_script = Path(tempfile.gettempdir()) / "aerodisk_compact.txt"
                 dp_script.write_text(
                     f'select vdisk file="{vpath}"\r\nattach vdisk readonly\r\ncompact vdisk\r\ndetach vdisk\r\nexit\r\n',
-                    encoding="ascii",
+                    encoding="cp1252",
+                    errors="replace",
                 )
                 _run_cmd(["diskpart", "/s", str(dp_script)], timeout=180)
                 dp_script.unlink(missing_ok=True)

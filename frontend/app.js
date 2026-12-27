@@ -206,15 +206,6 @@
         ? "Sistema ligado há mais de 7 dias. Recomenda-se um Reinício Completo do Windows (Iniciar > Reiniciar) para limpar o kernel/drivers e contornar a Inicialização Rápida."
         : "Tempo de atividade desde o último reinício completo do Windows";
 
-      // Live Ollama RAM usage in sidebar
-      const ollamaRamEl = $("#ollama-ram-live");
-      if (ollamaRamEl && data.ollama_ram) {
-        ollamaRamEl.textContent =
-          data.ollama_ram.process_count > 0
-            ? data.ollama_ram.ram_str
-            : "0 MB (inativo)";
-      }
-
       const badge = $("#admin-badge");
       const badgeText = $("#admin-badge-text");
       if (data.is_admin) {
@@ -660,6 +651,8 @@
         ? "🤖 IA / Docker"
         : proc.shield_type === "dev_web"
         ? "💻 Dev / Vercel"
+        : proc.shield_type === "gaming"
+        ? "🎮 Jogo Blindado"
         : proc.shield_type === "core"
         ? "🔒 Núcleo Win"
         : "⚙️ Segundo Plano";
@@ -671,6 +664,8 @@
             ? "🤖 Blindado"
             : proc.shield_type === "dev_web"
             ? "💻 Blindado"
+            : proc.shield_type === "gaming"
+            ? "🎮 Blindado"
             : "🔒 Sistema";
         actionBtn = `<button class="btn-wl-toggle core" disabled>${permLabel}</button>`;
       } else if (proc.is_protected) {
@@ -1737,6 +1732,11 @@
     // Unified 1-Click Total Optimization listeners
     $("#btn-refresh-startup-diag")?.addEventListener("click", loadStartupDiagnostics);
     $("#btn-total-opt-run")?.addEventListener("click", runTotalOptimization);
+    $("#btn-game-mode-toggle")?.addEventListener("click", toggleGameMode);
+    $("#btn-footer-hide")?.addEventListener("click", () => {
+      $("#smart-footer-bar")?.classList.add("hidden");
+    });
+    loadGameModeStatus();
     $("#btn-close-total-summary")?.addEventListener("click", () => $("#total-opt-summary")?.classList.add("hidden"));
     $("#btn-total-undo-trash")?.addEventListener("click", undoLastDeletion);
     $("#btn-total-restart-step1")?.addEventListener("click", () => {
@@ -1806,7 +1806,7 @@
   }
 
   // ---------------------------------------------------------------------------
-  // LOCAL AI LAYER (OLLAMA keep_alive="2m" + HEURISTIC FALLBACK)
+  // EXTERNAL AI LAYER (NVIDIA API + SAFE LOCAL HEURISTIC FALLBACK)
   // ---------------------------------------------------------------------------
   async function checkOllamaStatus() {
     try {
@@ -1814,22 +1814,24 @@
       const badge = $("#ollama-badge");
       const dot = $("#ollama-dot");
       const txt = $("#ollama-badge-text");
-      const ramEl = $("#ollama-ram-live");
-      if (ramEl) {
-        ramEl.textContent = st.process_count > 0 ? (st.ram_str || `${st.ram_mb} MB`) : "0 MB (inativo)";
-      }
-      if (st.online && st.has_models) {
+      const modelEl = $("#ollama-ram-live");
+      const shortModel = st.selected_model ? st.selected_model.split("/").pop() : "Heurístico";
+
+      if (st.configured && st.online) {
         badge.classList.add("online");
         dot.className = "pulse-dot emerald";
-        txt.textContent = `Ollama: ${st.selected_model} (${st.keep_alive})`;
-      } else if (st.online) {
+        txt.textContent = "IA: NVIDIA API";
+        if (modelEl) modelEl.textContent = shortModel;
+      } else if (st.configured) {
         badge.classList.remove("online");
         dot.className = "pulse-dot amber";
-        txt.textContent = "Ollama online (sem modelo) • Heurístico";
+        txt.textContent = "IA: NVIDIA API (Fallback)";
+        if (modelEl) modelEl.textContent = "Offline • Heurístico";
       } else {
         badge.classList.remove("online");
         dot.className = "pulse-dot indigo";
-        txt.textContent = "IA Heurística Local (Ollama off)";
+        txt.textContent = "IA: Heurístico Local";
+        if (modelEl) modelEl.textContent = "Sem chave NVIDIA";
       }
     } catch {
       // Ignore transient failure
@@ -1863,8 +1865,8 @@
       }`;
 
       $("#insp-ai-engine").textContent =
-        res.source === "ollama"
-          ? `🧠 ${res.model} • keep_alive: ${res.keep_alive}`
+        res.source === "nvidia"
+          ? `⚡ NVIDIA API • ${(res.model || "").split("/").pop()}`
           : "⚙️ Heurístico Local";
       $("#insp-ai-what").textContent = res.o_que_e || "--";
       $("#insp-ai-impact").textContent = res.impacto_estimado || "--";
@@ -1919,8 +1921,8 @@
       }`;
 
       $("#xray-source").textContent =
-        data.source === "ollama"
-          ? `🧠 Ollama: ${data.model} (keep_alive: ${data.keep_alive})`
+        data.source === "nvidia"
+          ? `⚡ NVIDIA API: ${(data.model || "").split("/").pop()}`
           : "⚙️ Diagnóstico Heurístico Local";
       $("#xray-meta").textContent = `Snapshot às ${data.timestamp} • CPU ${data.system.cpu_percent}% • RAM ${data.system.ram_percent}% (${data.system.ram_used_gb}/${data.system.ram_total_gb} GB)`;
       $("#xray-root-cause").textContent = data.causa_raiz;
@@ -2613,8 +2615,8 @@
     $("#adv-cnt-red").textContent = counts.red;
 
     $("#advisor-ai-badge").textContent =
-      data.ai_source === "ollama" && data.ai_model
-        ? `🧠 Ollama: ${data.ai_model} (keep_alive: ${data.keep_alive})`
+      data.ai_source === "nvidia" && data.ai_model
+        ? `⚡ NVIDIA API: ${data.ai_model.split("/").pop()}`
         : "⚙️ Motor Semáforo Inteligente";
 
     $("#advisor-reclaim-pill").innerHTML = `Recuperável Seguro: <strong>${(data.green_reclaimable_gb || 0).toFixed(2)} GB</strong>`;
@@ -3858,6 +3860,45 @@
     }
   }
 
+  let gameModeActive = false;
+
+  function renderGameModeButton(st) {
+    const btn = $("#btn-game-mode-toggle");
+    const lbl = $("#game-mode-label");
+    if (!btn || !lbl) return;
+    gameModeActive = Boolean(st?.active);
+    btn.classList.toggle("active", gameModeActive);
+    lbl.textContent = gameModeActive ? "Modo Jogo: ATIVO (Restaurar)" : "Modo Jogo 1-Clique";
+  }
+
+  async function loadGameModeStatus() {
+    try {
+      const st = await apiFetch("/api/game-mode/status");
+      renderGameModeButton(st);
+    } catch {
+      // ignore if backend starting
+    }
+  }
+
+  async function toggleGameMode() {
+    const btn = $("#btn-game-mode-toggle");
+    if (!btn) return;
+    btn.disabled = true;
+    try {
+      const st = await apiFetch("/api/game-mode/toggle", {
+        method: "POST",
+        body: JSON.stringify({ enabled: !gameModeActive }),
+      });
+      renderGameModeButton(st);
+      showToast(st.message || (st.active ? "Modo Jogo ativado!" : "Modo Jogo desativado!"), "success", 5000);
+      pollTelemetry();
+    } catch (err) {
+      showToast(`Erro no Modo Jogo: ${err.message}`, "error", 5000);
+    } finally {
+      btn.disabled = false;
+    }
+  }
+
   async function runTotalOptimization() {
     const btn = $("#btn-total-opt-run");
     const prog = $("#total-opt-progress");
@@ -3867,6 +3908,7 @@
     btn.disabled = true;
     prog?.classList.remove("hidden");
     summaryBox?.classList.add("hidden");
+    $("#smart-footer-bar")?.classList.add("hidden");
     const compactVhdx = Boolean($("#chk-total-compact-vhdx")?.checked);
     const defenderMode = $("#sel-total-defender-mode")?.value || "quick";
 
