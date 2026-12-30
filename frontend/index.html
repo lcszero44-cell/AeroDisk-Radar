@@ -110,6 +110,14 @@
           </div>
         </button>
 
+        <button class="nav-item" data-view="protools">
+          <span class="nav-icon">🎛️</span>
+          <div class="nav-label-group">
+            <span class="nav-label">Controle Pro</span>
+            <span class="nav-hint">Portas, Prioridade &amp; Picos</span>
+          </div>
+        </button>
+
         <button class="nav-item" data-view="whitelist">
           <span class="nav-icon">🛡️</span>
           <div class="nav-label-group">
@@ -1187,6 +1195,168 @@
                 </tr>
               </thead>
               <tbody id="startup-tbody"></tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <!-- ================= VIEW: CONTROLE PRO (PORTAS, PRIORIDADE & PICOS) ================= -->
+      <section class="view" id="view-protools">
+        <header class="view-header">
+          <div>
+            <h1>🎛️ Controle Pro (Leve &amp; Sob Demanda)</h1>
+            <p class="subtitle">Diagnóstico rápido de portas e arquivos travados, governador simples de prioridade respeitando o Escudo e histórico de picos de 7 dias gravado no disco <code>D:</code>.</p>
+          </div>
+          <div class="header-actions">
+            <div class="uptime-pill" id="protools-status-pill">0% CPU parado • Disco D:</div>
+          </div>
+        </header>
+
+        <!-- Card 1: Port & File/Folder Lock Detector (On-Demand) -->
+        <div class="protools-card glass-panel">
+          <div class="protools-card-head">
+            <div>
+              <h3>🔌 Detector de Portas &amp; Arquivos Travados (Sob Demanda)</h3>
+              <p class="col-hint">Executa apenas quando você clica (zero polling em segundo plano). Usa <code>psutil</code>, <code>netstat -ano</code> e Windows Restart Manager.</p>
+            </div>
+            <span class="protools-meta-badge" id="protools-lock-meta">Aguardando consulta</span>
+          </div>
+
+          <div class="protools-lookup-grid">
+            <div class="protools-input-group">
+              <div class="protools-input-row">
+                <input type="number" id="input-port-lookup" min="1" max="65535" placeholder="Porta local (ex: 5173, 8765, 11434)..." />
+                <button class="btn-primary-neon" id="btn-lookup-port">🔍 Buscar Porta</button>
+              </div>
+              <div class="quick-port-chips">
+                <span class="quick-chip-label">Atalhos:</span>
+                <button class="port-chip" data-port="5173">5173</button>
+                <button class="port-chip" data-port="3000">3000</button>
+                <button class="port-chip" data-port="8765">8765</button>
+                <button class="port-chip" data-port="11434">11434</button>
+              </div>
+            </div>
+
+            <div class="protools-input-group">
+              <div class="protools-input-row">
+                <input type="text" id="input-lock-path" placeholder="Caminho de arquivo ou pasta travada..." />
+                <button class="btn-glass compact" id="btn-pick-lock-file" title="Escolher arquivo">📄 Arquivo</button>
+                <button class="btn-glass compact" id="btn-pick-lock-folder" title="Escolher pasta">📁 Pasta</button>
+                <button class="btn-primary-neon" id="btn-lookup-lock">🔍 Verificar Lock</button>
+              </div>
+            </div>
+          </div>
+
+          <div class="protools-table-wrap">
+            <table class="proc-table protools-table">
+              <thead>
+                <tr>
+                  <th>Processo</th>
+                  <th>PID</th>
+                  <th>Porta / Origem do Lock</th>
+                  <th>RAM</th>
+                  <th>Status</th>
+                  <th style="text-align:right">Ação</th>
+                </tr>
+              </thead>
+              <tbody id="protools-lock-tbody">
+                <tr>
+                  <td colspan="6" class="protools-empty-cell">Digite uma porta ou selecione um arquivo/pasta e clique em buscar.</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+
+        <!-- Card 2: Simple Priority / Focus Governor -->
+        <div class="protools-card glass-panel">
+          <div class="protools-card-head">
+            <div>
+              <h3>⚡ Governador Simples de Prioridade / Foco</h3>
+              <p class="col-hint">Lista os maiores consumidores de CPU/RAM atualizada <strong>somente enquanto esta aba estiver em foco</strong>. Protege sempre o Escudo (IA, Dev, Jogos e Windows).</p>
+            </div>
+            <div class="protools-gov-controls">
+              <div class="gov-sort-group">
+                <button class="gov-sort-btn active" id="btn-gov-sort-cpu" data-sort="cpu">CPU</button>
+                <button class="gov-sort-btn" id="btn-gov-sort-ram" data-sort="ram">RAM</button>
+              </div>
+              <input type="text" id="input-gov-filter" class="search-mini" placeholder="Filtrar..." />
+              <button class="btn-glass compact" id="btn-gov-reduce-bg" title="Reduz prioridade de navegadores, launchers e atualizadores fora do foco">⬇️ Reduzir Fundo</button>
+              <button class="btn-glass compact hidden" id="btn-gov-restore-bg" title="Restaurar prioridades reduzidas em lote">↩️ Restaurar Lote</button>
+              <button class="btn-glass compact" id="btn-gov-refresh" title="Atualizar agora">🔄</button>
+            </div>
+          </div>
+
+          <div class="protools-table-wrap gov-table-wrap">
+            <table class="proc-table protools-table">
+              <thead>
+                <tr>
+                  <th>Processo</th>
+                  <th>PID</th>
+                  <th>CPU%</th>
+                  <th>RAM</th>
+                  <th>Prioridade Atual</th>
+                  <th style="text-align:right">Ajustar Prioridade</th>
+                </tr>
+              </thead>
+              <tbody id="governor-tbody">
+                <tr>
+                  <td colspan="6" class="protools-empty-cell">Abra esta aba para listar os maiores consumidores ao vivo.</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+
+        <!-- Card 3: Lightweight 7-Day Peak History (D:\OptimizerPro\data\peak_history.json) -->
+        <div class="protools-card glass-panel">
+          <div class="protools-card-head">
+            <div>
+              <h3>📈 Histórico Leve de Picos (Últimos 7 Dias — Disco D:)</h3>
+              <p class="col-hint">Grava automaticamente <strong>apenas quando houver pico sustentado</strong> (CPU &gt; 80% ou RAM &gt; 85%) em <code id="peaks-file-path">D:\OptimizerPro\data\peak_history.json</code>.</p>
+            </div>
+            <div class="protools-gov-controls">
+              <button class="btn-glass compact" id="btn-peaks-refresh">🔄 Atualizar</button>
+              <button class="btn-glass compact" id="btn-peaks-snapshot" title="Registrar agora os 3 maiores consumidores para teste ou registro">📸 Capturar Agora</button>
+              <button class="btn-glass compact" id="btn-peaks-clear">🗑️ Limpar</button>
+            </div>
+          </div>
+
+          <div class="protools-kpi-strip">
+            <div class="protools-kpi">
+              <span class="kpi-label">Picos (7 dias)</span>
+              <span class="protools-kpi-val" id="peaks-kpi-count">0</span>
+            </div>
+            <div class="protools-kpi">
+              <span class="kpi-label">Maior CPU</span>
+              <span class="protools-kpi-val cyan" id="peaks-kpi-cpu">0%</span>
+            </div>
+            <div class="protools-kpi">
+              <span class="kpi-label">Maior RAM</span>
+              <span class="protools-kpi-val amber" id="peaks-kpi-ram">0%</span>
+            </div>
+            <div class="protools-kpi">
+              <span class="kpi-label">Tamanho do Log</span>
+              <span class="protools-kpi-val" id="peaks-kpi-size">0 KB</span>
+            </div>
+          </div>
+
+          <div class="protools-table-wrap peaks-table-wrap">
+            <table class="proc-table protools-table">
+              <thead>
+                <tr>
+                  <th>Data / Hora</th>
+                  <th>Gatilho</th>
+                  <th>CPU%</th>
+                  <th>RAM%</th>
+                  <th>Top 3 Processos no Momento</th>
+                </tr>
+              </thead>
+              <tbody id="peaks-tbody">
+                <tr>
+                  <td colspan="5" class="protools-empty-cell">Nenhum pico sustentado registrado nos últimos 7 dias. Tudo liso!</td>
+                </tr>
+              </tbody>
             </table>
           </div>
         </div>

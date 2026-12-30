@@ -36,9 +36,11 @@ class RamAutoPilotWatchdog:
         initial_enabled: bool = False,
         threshold_percent: float = 85.0,
         on_state_change: Optional[Callable[[bool, float], None]] = None,
+        on_tick: Optional[Callable[[], Any]] = None,
     ) -> None:
         self._trim_fn = trim_fn
         self._on_state_change = on_state_change
+        self._on_tick = on_tick
         self._lock = threading.RLock()
         self._enabled = bool(initial_enabled)
         self._threshold = float(threshold_percent)
@@ -53,6 +55,11 @@ class RamAutoPilotWatchdog:
 
     def _loop(self) -> None:
         while not self._stop_event.wait(self.POLL_INTERVAL_SECONDS):
+            if self._on_tick is not None:
+                try:
+                    self._on_tick()
+                except Exception:
+                    pass
             with self._lock:
                 enabled = self._enabled
                 threshold = self._threshold

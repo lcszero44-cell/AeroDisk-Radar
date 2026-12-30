@@ -17,6 +17,7 @@ AeroDiskRadar*.exe
 # ===============================
 dist/
 build/
+build_tmp/
 *.msi
 *.exe
 *.iss
@@ -80,6 +81,8 @@ trace.log
 # Dados Locais do Usuário e Cache
 # ===============================
 data/*.json
+data/peak_history.json
+data/*.tmp
 data/*.json.bak
 data/*.bak
 *_backup*

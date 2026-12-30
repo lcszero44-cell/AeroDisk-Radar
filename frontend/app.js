@@ -137,12 +137,20 @@
       loadLatestDuplicates();
     } else if (viewName === "startup") {
       loadStartupItems();
+    } else if (viewName === "protools") {
+      loadGovernorProcesses();
+      loadPeakHistory();
+      startGovernorPolling();
     } else if (viewName === "health") {
       loadNotebookHealth();
       loadAdvancedCleanOptions();
       loadDefenderStatus();
       loadRecentDownloads();
       loadProcessAlerts();
+    }
+
+    if (viewName !== "protools") {
+      stopGovernorPolling();
     }
   }
 
@@ -1579,6 +1587,9 @@
     // Startup Manager actions
     $("#btn-refresh-startup").addEventListener("click", loadStartupItems);
     $("#input-filter-startup").addEventListener("input", renderStartupTable);
+
+    // Controle Pro actions (On-demand ports/locks, priority governor, 7-day peak history)
+    bindProToolsEvents();
 
     // Whitelist actions
     $("#btn-refresh-whitelist").addEventListener("click", loadWhitelist);
@@ -4029,15 +4040,20 @@
     syncBackendWindowState(!hidden);
 
     if (hidden) {
-      // Pause D3 physics simulation while window is not visible
+      // Pause D3 physics simulation & Controle Pro governor polling while hidden
       if (state.radar.simulation) {
         state.radar.simulation.stop();
       }
+      stopGovernorPolling();
       telemetryTimer = setInterval(() => pollTelemetry("light"), TELEMETRY_INTERVAL_BACKGROUND_MS);
     } else {
       // Resume D3 simulation gently if user is on the Radar view
       if (state.currentView === "radar" && state.radar.simulation) {
         state.radar.simulation.alpha(0.15).restart();
+      }
+      if (state.currentView === "protools") {
+        loadGovernorProcesses();
+        startGovernorPolling();
       }
       pollTelemetry("full");
       telemetryTimer = setInterval(() => pollTelemetry("full"), TELEMETRY_INTERVAL_ACTIVE_MS);
@@ -4045,6 +4061,385 @@
         if (!document.hidden) checkOllamaStatus();
       }, OLLAMA_INTERVAL_ACTIVE_MS);
     }
+  }
+
+  // ---------------------------------------------------------------------------
+  // CONTROLE PRO: PORT/LOCK DETECTOR, PRIORITY GOVERNOR & 7-DAY PEAK HISTORY
+  // ---------------------------------------------------------------------------
+  const proToolsState = {
+    sort: "cpu",
+    processes: [],
+    lastLockQuery: null, // { type: "port"|"lock", value: ... }
+    governorTimer: null,
+  };
+
+  function startGovernorPolling() {
+    stopGovernorPolling();
+    if (document.hidden || state.currentView !== "protools") return;
+    proToolsState.governorTimer = setInterval(() => {
+      if (!document.hidden && state.currentView === "protools") {
+        loadGovernorProcesses(true);
+      }
+    }, 4000);
+  }
+
+  function stopGovernorPolling() {
+    if (proToolsState.governorTimer) {
+      clearInterval(proToolsState.governorTimer);
+      proToolsState.governorTimer = null;
+    }
+  }
+
+  function escHtml(str) {
+    return String(str ?? "")
+      .replace(/&/g, "&amp;")
+      .replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;")
+      .replace(/"/g, "&quot;");
+  }
+
+  function renderLockResults(data) {
+    const tbody = $("#protools-lock-tbody");
+    const meta = $("#protools-lock-meta");
+    if (!tbody || !meta) return;
+
+    const results = data?.results || [];
+    const label = data.mode === "port" ? `Porta ${data.port}` : (data.is_dir ? "Pasta" : "Arquivo");
+    meta.textContent = `${label}: ${results.length} encontrado(s) • ${data.elapsed_ms || 0} ms`;
+
+    if (!results.length) {
+      tbody.innerHTML = `<tr><td colspan="6" class="protools-empty-cell">Nenhum processo usando ou travando <code>${escHtml(data.query)}</code> agora.</td></tr>`;
+      return;
+    }
+
+    tbody.innerHTML = "";
+    results.forEach((r) => {
+      const tr = document.createElement("tr");
+      const statusHtml = r.is_core_windows
+        ? `<span class="tag-mini shield">Windows</span>`
+        : r.is_protected
+        ? `<span class="tag-mini shield">🛡️ Escudo</span>`
+        : `<span class="status-pill stopped">Livre</span>`;
+
+      const actionBtn = r.can_terminate
+        ? `<button class="btn-prio danger" data-pid="${r.pid}" data-protected="${r.is_protected ? "1" : "0"}" data-name="${escHtml(r.name)}">${r.is_protected ? "Encerrar*" : "Encerrar"}</button>`
+        : `<button class="btn-prio" disabled title="Processo crítico protegido">Bloqueado</button>`;
+
+      tr.innerHTML = `
+        <td title="${escHtml(r.exe || "")}"><strong>${escHtml(r.name)}</strong></td>
+        <td style="font-family:var(--font-mono)">${r.pid}</td>
+        <td style="font-family:var(--font-mono);font-size:11.5px;color:var(--text-secondary)">${escHtml(r.lock_source || "")}</td>
+        <td style="font-family:var(--font-mono)">${Number(r.ram_mb || 0).toFixed(1)} MB</td>
+        <td>${statusHtml}</td>
+        <td style="text-align:right">${actionBtn}</td>
+      `;
+
+      const btn = tr.querySelector("button[data-pid]");
+      if (btn) {
+        let armed = false;
+        btn.addEventListener("click", async () => {
+          const isProt = btn.dataset.protected === "1";
+          if (isProt && !armed) {
+            armed = true;
+            btn.textContent = "Confirmar?";
+            btn.title = "Clique novamente para encerrar processo protegido pelo Escudo";
+            setTimeout(() => {
+              armed = false;
+              if (btn.isConnected && !btn.disabled) btn.textContent = "Encerrar*";
+            }, 4000);
+            return;
+          }
+          btn.disabled = true;
+          btn.textContent = "⏳...";
+          try {
+            const res = await apiFetch("/api/tools/terminate", {
+              method: "POST",
+              body: JSON.stringify({ pid: Number(btn.dataset.pid), confirm_protected: isProt }),
+            });
+            showToast(`✅ ${res.message}`, "success", 4200);
+            if (proToolsState.lastLockQuery?.type === "port") {
+              lookupPort(proToolsState.lastLockQuery.value);
+            } else if (proToolsState.lastLockQuery?.type === "lock") {
+              lookupFileLock(proToolsState.lastLockQuery.value);
+            }
+          } catch (err) {
+            showToast(`Erro: ${err.message}`, "error", 5000);
+            btn.disabled = false;
+            btn.textContent = isProt ? "Encerrar*" : "Encerrar";
+          }
+        });
+      }
+      tbody.appendChild(tr);
+    });
+  }
+
+  async function lookupPort(portVal) {
+    const port = parseInt(String(portVal || "").trim(), 10);
+    if (!Number.isFinite(port) || port < 1 || port > 65535) {
+      showToast("Informe uma porta válida entre 1 e 65535.", "warn");
+      return;
+    }
+    const input = $("#input-port-lookup");
+    if (input) input.value = String(port);
+    const meta = $("#protools-lock-meta");
+    const btn = $("#btn-lookup-port");
+    if (meta) meta.textContent = `Consultando porta ${port}...`;
+    if (btn) btn.disabled = true;
+    proToolsState.lastLockQuery = { type: "port", value: port };
+    try {
+      const data = await apiFetch(`/api/tools/port?port=${port}`);
+      renderLockResults(data);
+    } catch (err) {
+      if (meta) meta.textContent = "Erro na consulta";
+      showToast(`Erro ao consultar porta ${port}: ${err.message}`, "error", 4800);
+    } finally {
+      if (btn) btn.disabled = false;
+    }
+  }
+
+  async function lookupFileLock(pathVal) {
+    const p = String(pathVal || "").trim();
+    if (!p) {
+      showToast("Informe ou escolha um arquivo/pasta.", "warn");
+      return;
+    }
+    const meta = $("#protools-lock-meta");
+    const btn = $("#btn-lookup-lock");
+    if (meta) meta.textContent = "Verificando locks...";
+    if (btn) btn.disabled = true;
+    proToolsState.lastLockQuery = { type: "lock", value: p };
+    try {
+      const data = await apiFetch("/api/tools/file-lock", {
+        method: "POST",
+        body: JSON.stringify({ path: p }),
+      });
+      renderLockResults(data);
+    } catch (err) {
+      if (meta) meta.textContent = "Erro na consulta";
+      showToast(`Erro ao verificar lock: ${err.message}`, "error", 4800);
+    } finally {
+      if (btn) btn.disabled = false;
+    }
+  }
+
+  async function pickLockPath(kind) {
+    const btn = kind === "folder" ? $("#btn-pick-lock-folder") : $("#btn-pick-lock-file");
+    if (btn) btn.disabled = true;
+    try {
+      const res = await apiFetch("/api/tools/pick-path", {
+        method: "POST",
+        body: JSON.stringify({ kind }),
+      });
+      if (!res.cancelled && res.path) {
+        const input = $("#input-lock-path");
+        if (input) input.value = res.path;
+        lookupFileLock(res.path);
+      }
+    } catch (err) {
+      showToast(`Erro ao abrir seletor: ${err.message}`, "error", 4500);
+    } finally {
+      if (btn) btn.disabled = false;
+    }
+  }
+
+  function renderGovernorTable() {
+    const tbody = $("#governor-tbody");
+    if (!tbody) return;
+    const filter = ($("#input-gov-filter")?.value || "").trim().toLowerCase();
+    const list = proToolsState.processes.filter(
+      (p) => !filter || p.name.toLowerCase().includes(filter) || String(p.pid).includes(filter)
+    );
+    if (!list.length) {
+      tbody.innerHTML = `<tr><td colspan="6" class="protools-empty-cell">Nenhum processo encontrado para o filtro atual.</td></tr>`;
+      return;
+    }
+    tbody.innerHTML = "";
+    list.forEach((p) => {
+      const tr = document.createElement("tr");
+      const tags = [];
+      if (p.is_foreground) tags.push(`<span class="tag-mini focus">🎯 Foco</span>`);
+      if (p.protection_tag) tags.push(`<span class="tag-mini shield">🛡️ ${escHtml(p.protection_tag)}</span>`);
+
+      const lowerDisabled = !p.can_lower ? "disabled" : "";
+      const boostDisabled = !p.can_boost ? "disabled" : "";
+
+      tr.innerHTML = `
+        <td><strong>${escHtml(p.name)}</strong>${tags.join("")}</td>
+        <td style="font-family:var(--font-mono)">${p.pid}</td>
+        <td style="font-family:var(--font-mono);color:${p.cpu_percent >= 20 ? "#FCA5A5" : p.cpu_percent >= 8 ? "#FDE68A" : "var(--text-primary)"}">${Number(p.cpu_percent || 0).toFixed(1)}%</td>
+        <td style="font-family:var(--font-mono)">${Number(p.ram_mb || 0).toFixed(1)} MB</td>
+        <td><span class="prio-badge ${escHtml(p.priority_key)}">${escHtml(p.priority_label)}</span></td>
+        <td style="text-align:right">
+          <div class="prio-actions">
+            <button class="btn-prio lower" data-act="idle" data-pid="${p.pid}" ${lowerDisabled} title="Prioridade Ociosa (fundo)">💤 Idle</button>
+            <button class="btn-prio lower" data-act="below_normal" data-pid="${p.pid}" ${lowerDisabled} title="Prioridade Abaixo do Normal">⬇️ Baixa</button>
+            <button class="btn-prio" data-act="normal" data-pid="${p.pid}" ${p.is_core_windows || p.protection_tag === "AeroDisk" ? "disabled" : ""} title="Prioridade Normal">Normal</button>
+            <button class="btn-prio boost" data-act="high" data-pid="${p.pid}" ${boostDisabled} title="Prioridade Alta (jogo, Ollama, render)">⚡ Alta</button>
+          </div>
+        </td>
+      `;
+
+      tr.querySelectorAll("button[data-act]").forEach((btn) => {
+        btn.addEventListener("click", async () => {
+          btn.disabled = true;
+          try {
+            const res = await apiFetch("/api/tools/governor/priority", {
+              method: "POST",
+              body: JSON.stringify({ pid: Number(btn.dataset.pid), level: btn.dataset.act }),
+            });
+            showToast(`✅ ${res.message}`, "success", 3600);
+            loadGovernorProcesses(true);
+          } catch (err) {
+            showToast(`Erro: ${err.message}`, "error", 4800);
+            loadGovernorProcesses(true);
+          }
+        });
+      });
+
+      tbody.appendChild(tr);
+    });
+  }
+
+  async function loadGovernorProcesses(silent = false) {
+    try {
+      const data = await apiFetch(`/api/tools/governor/processes?sort=${proToolsState.sort}&limit=25`);
+      proToolsState.processes = data.processes || [];
+      const restoreBtn = $("#btn-gov-restore-bg");
+      if (restoreBtn) {
+        const cnt = Number(data.batch_reduced_count || 0);
+        restoreBtn.classList.toggle("hidden", cnt === 0);
+        restoreBtn.textContent = `↩️ Restaurar Lote (${cnt})`;
+      }
+      renderGovernorTable();
+    } catch (err) {
+      if (!silent) showToast(`Erro ao listar processos: ${err.message}`, "error", 4200);
+    }
+  }
+
+  async function reduceBackgroundBatch() {
+    const btn = $("#btn-gov-reduce-bg");
+    if (btn) btn.disabled = true;
+    try {
+      const res = await apiFetch("/api/tools/governor/reduce-background", {
+        method: "POST",
+        body: JSON.stringify({ level: "below_normal" }),
+      });
+      showToast(`⬇️ ${res.message}`, "success", 4500);
+      loadGovernorProcesses(true);
+    } catch (err) {
+      showToast(`Erro: ${err.message}`, "error", 4500);
+    } finally {
+      if (btn) btn.disabled = false;
+    }
+  }
+
+  async function restoreBackgroundBatch() {
+    const btn = $("#btn-gov-restore-bg");
+    if (btn) btn.disabled = true;
+    try {
+      const res = await apiFetch("/api/tools/governor/restore-background", { method: "POST" });
+      showToast(`↩️ ${res.message}`, "success", 4200);
+      loadGovernorProcesses(true);
+    } catch (err) {
+      showToast(`Erro: ${err.message}`, "error", 4200);
+    } finally {
+      if (btn) btn.disabled = false;
+    }
+  }
+
+  function renderPeakHistory(data) {
+    if ($("#peaks-kpi-count")) $("#peaks-kpi-count").textContent = String(data.count || 0);
+    if ($("#peaks-kpi-cpu")) $("#peaks-kpi-cpu").textContent = `${Number(data.max_cpu_percent || 0).toFixed(1)}%`;
+    if ($("#peaks-kpi-ram")) $("#peaks-kpi-ram").textContent = `${Number(data.max_ram_percent || 0).toFixed(1)}%`;
+    if ($("#peaks-kpi-size")) $("#peaks-kpi-size").textContent = `${Number(data.file_size_kb || 0).toFixed(1)} KB`;
+    if ($("#peaks-file-path") && data.file_path) $("#peaks-file-path").textContent = data.file_path;
+
+    const tbody = $("#peaks-tbody");
+    if (!tbody) return;
+    const entries = data.entries || [];
+    if (!entries.length) {
+      tbody.innerHTML = `<tr><td colspan="5" class="protools-empty-cell">Nenhum pico sustentado (CPU &gt; 80% ou RAM &gt; 85%) registrado nos últimos 7 dias.</td></tr>`;
+      return;
+    }
+
+    tbody.innerHTML = "";
+    entries.forEach((e) => {
+      const tr = document.createElement("tr");
+      const trigClass = e.trigger === "CPU+RAM" ? "both" : e.trigger === "CPU" ? "cpu" : e.trigger === "RAM" ? "ram" : "manual";
+      const pills = (e.top_processes || [])
+        .map((tp) => `<span class="peak-proc-pill">${escHtml(tp.name)} (${Number(tp.cpu_percent || 0).toFixed(1)}% • ${Number(tp.ram_mb || 0).toFixed(0)} MB)</span>`)
+        .join("");
+      tr.innerHTML = `
+        <td style="font-family:var(--font-mono);white-space:nowrap">${escHtml(e.timestamp || "--")}</td>
+        <td><span class="trigger-pill ${trigClass}">${escHtml(e.trigger || "--")}</span></td>
+        <td style="font-family:var(--font-mono)">${Number(e.cpu_percent || 0).toFixed(1)}%</td>
+        <td style="font-family:var(--font-mono)">${Number(e.ram_percent || 0).toFixed(1)}%</td>
+        <td><div class="peak-proc-pills">${pills || "—"}</div></td>
+      `;
+      tbody.appendChild(tr);
+    });
+  }
+
+  async function loadPeakHistory() {
+    try {
+      const data = await apiFetch("/api/tools/peaks");
+      renderPeakHistory(data);
+    } catch {
+      // silent
+    }
+  }
+
+  function bindProToolsEvents() {
+    $("#btn-lookup-port")?.addEventListener("click", () => lookupPort($("#input-port-lookup")?.value));
+    $("#input-port-lookup")?.addEventListener("keydown", (e) => {
+      if (e.key === "Enter") lookupPort(e.target.value);
+    });
+    $$(".port-chip").forEach((chip) => {
+      chip.addEventListener("click", () => lookupPort(chip.dataset.port));
+    });
+
+    $("#btn-pick-lock-file")?.addEventListener("click", () => pickLockPath("file"));
+    $("#btn-pick-lock-folder")?.addEventListener("click", () => pickLockPath("folder"));
+    $("#btn-lookup-lock")?.addEventListener("click", () => lookupFileLock($("#input-lock-path")?.value));
+    $("#input-lock-path")?.addEventListener("keydown", (e) => {
+      if (e.key === "Enter") lookupFileLock(e.target.value);
+    });
+
+    $$(".gov-sort-btn").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        proToolsState.sort = btn.dataset.sort === "ram" ? "ram" : "cpu";
+        $$(".gov-sort-btn").forEach((b) => b.classList.toggle("active", b === btn));
+        loadGovernorProcesses();
+      });
+    });
+    $("#input-gov-filter")?.addEventListener("input", renderGovernorTable);
+    $("#btn-gov-reduce-bg")?.addEventListener("click", reduceBackgroundBatch);
+    $("#btn-gov-restore-bg")?.addEventListener("click", restoreBackgroundBatch);
+    $("#btn-gov-refresh")?.addEventListener("click", () => loadGovernorProcesses());
+
+    $("#btn-peaks-refresh")?.addEventListener("click", loadPeakHistory);
+    $("#btn-peaks-snapshot")?.addEventListener("click", async () => {
+      const btn = $("#btn-peaks-snapshot");
+      if (btn) btn.disabled = true;
+      try {
+        const res = await apiFetch("/api/tools/peaks/snapshot", { method: "POST" });
+        if (res.history) renderPeakHistory(res.history);
+        showToast("📸 Snapshot registrado em D:\\OptimizerPro\\data\\peak_history.json", "success", 3800);
+      } catch (err) {
+        showToast(`Erro ao capturar snapshot: ${err.message}`, "error", 4500);
+      } finally {
+        if (btn) btn.disabled = false;
+      }
+    });
+    $("#btn-peaks-clear")?.addEventListener("click", async () => {
+      try {
+        await apiFetch("/api/tools/peaks", { method: "DELETE" });
+        showToast("🗑️ Histórico de picos limpo.", "info", 3200);
+        loadPeakHistory();
+      } catch (err) {
+        showToast(`Erro ao limpar histórico: ${err.message}`, "error", 4200);
+      }
+    });
   }
 
   // Boot

@@ -85,6 +85,17 @@ from backend.total_optimizer import (
     collect_startup_diagnostics,
     total_opt_manager,
 )
+from backend.process_tools import (
+    PeakHistoryRecorder,
+    find_processes_by_port,
+    find_processes_locking_path,
+    list_top_processes_for_governor,
+    pick_local_path_dialog,
+    reduce_background_priorities,
+    restore_background_priorities,
+    set_process_priority_safe,
+    terminate_target_process,
+)
 
 try:
     from send2trash import send2trash
@@ -1122,12 +1133,15 @@ def _persist_ram_autopilot(enabled: bool, threshold: float) -> None:
     config_mgr.save()
 
 
+peak_history_recorder = PeakHistoryRecorder(data_dir=RUNTIME_DIR / "data")
+
 _saved_ap = config_mgr.data.get("ram_autopilot", {})
 ram_watchdog = RamAutoPilotWatchdog(
     trim_fn=lambda: empty_working_sets_native(exclude_pids={os.getpid()}),
     initial_enabled=bool(_saved_ap.get("enabled", False)),
     threshold_percent=float(_saved_ap.get("threshold_percent", 85.0)),
     on_state_change=_persist_ram_autopilot,
+    on_tick=peak_history_recorder.sample,
 )
 
 
@@ -2955,6 +2969,12 @@ def api_telemetry(mode: str = Query("full", pattern="^(full|light)$")) -> Dict[s
     turbo = get_turbo_status(cache_ttl=120.0 if is_light else 30.0)
     active_downloads = _get_cached_active_downloads(ttl=600.0 if is_light else 300.0)
 
+    # Lightweight O(1) peak threshold check (internally throttled to >= 5s; zero disk write unless sustained peak)
+    try:
+        peak_history_recorder.sample(cpu_pct=cpu_pct, ram_pct=round(vm.percent, 1))
+    except Exception:
+        pass
+
     _TELEMETRY_HISTORY.append(
         {
             "ts": int(now),
@@ -4321,6 +4341,167 @@ def api_window_show() -> Dict[str, Any]:
         except Exception:
             pass
     return {"ok": False}
+
+
+# =============================================================================
+# PRO TOOLS: PORT/LOCK DETECTOR, PRIORITY GOVERNOR & 7-DAY PEAK HISTORY
+# =============================================================================
+
+
+class FileLockRequest(BaseModel):
+    path: str = Field(..., min_length=1, max_length=1024)
+
+
+class PickPathRequest(BaseModel):
+    kind: str = Field("file", pattern="^(file|folder)$")
+
+
+class ToolTerminateRequest(BaseModel):
+    pid: int = Field(..., gt=0)
+    confirm_protected: bool = False
+
+
+class GovernorPriorityRequest(BaseModel):
+    pid: int = Field(..., gt=0)
+    level: str = Field(..., pattern="^(idle|below_normal|normal|above_normal|high)$")
+
+
+class GovernorReduceBgRequest(BaseModel):
+    level: str = Field("below_normal", pattern="^(idle|below_normal)$")
+
+
+@app.get("/api/tools/port")
+def api_tools_port(port: int = Query(..., ge=1, le=65535)) -> Dict[str, Any]:
+    try:
+        return find_processes_by_port(
+            port=port,
+            protected_exes=config_mgr.get_all_protected_exes(),
+            core_win_exes=CORE_WINDOWS_PROTECTED,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except Exception as exc:
+        raise HTTPException(status_code=500, detail=f"Erro ao verificar porta {port}: {exc}") from exc
+
+
+@app.post("/api/tools/file-lock")
+def api_tools_file_lock(req: FileLockRequest) -> Dict[str, Any]:
+    try:
+        return find_processes_locking_path(
+            target_path=req.path,
+            protected_exes=config_mgr.get_all_protected_exes(),
+            core_win_exes=CORE_WINDOWS_PROTECTED,
+        )
+    except (ValueError, FileNotFoundError) as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except Exception as exc:
+        raise HTTPException(status_code=500, detail=f"Erro ao verificar travamento: {exc}") from exc
+
+
+@app.post("/api/tools/pick-path")
+def api_tools_pick_path(req: PickPathRequest) -> Dict[str, Any]:
+    try:
+        return pick_local_path_dialog(kind=req.kind)
+    except Exception as exc:
+        raise HTTPException(status_code=500, detail=str(exc)) from exc
+
+
+@app.post("/api/tools/terminate")
+def api_tools_terminate(req: ToolTerminateRequest) -> Dict[str, Any]:
+    try:
+        return terminate_target_process(
+            pid=req.pid,
+            protected_exes=config_mgr.get_all_protected_exes(),
+            core_win_exes=CORE_WINDOWS_PROTECTED,
+            confirm_protected=req.confirm_protected,
+        )
+    except PermissionError as exc:
+        raise HTTPException(status_code=403, detail=str(exc)) from exc
+    except FileNotFoundError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except Exception as exc:
+        raise HTTPException(status_code=500, detail=f"Erro ao encerrar processo: {exc}") from exc
+
+
+@app.get("/api/tools/governor/processes")
+def api_tools_governor_processes(
+    sort: str = Query("cpu", pattern="^(cpu|ram)$"),
+    limit: int = Query(25, ge=5, le=60),
+) -> Dict[str, Any]:
+    try:
+        fg_pids = get_foreground_window_tree_pids()
+        return list_top_processes_for_governor(
+            sort_by=sort,
+            limit=limit,
+            protected_exes=config_mgr.get_all_protected_exes(),
+            core_win_exes=CORE_WINDOWS_PROTECTED,
+            ai_exes=PERMANENT_AI_DOCKER_PROTECTED,
+            dev_exes=PERMANENT_DEV_WEB_PROTECTED,
+            gaming_exes=PERMANENT_GAMING_PROTECTED,
+            foreground_pids=fg_pids,
+        )
+    except Exception as exc:
+        raise HTTPException(status_code=500, detail=f"Erro ao listar processos: {exc}") from exc
+
+
+@app.post("/api/tools/governor/priority")
+def api_tools_governor_priority(req: GovernorPriorityRequest) -> Dict[str, Any]:
+    try:
+        return set_process_priority_safe(
+            pid=req.pid,
+            level=req.level,
+            protected_exes=config_mgr.get_all_protected_exes(),
+            core_win_exes=CORE_WINDOWS_PROTECTED,
+        )
+    except (ValueError,) as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except PermissionError as exc:
+        raise HTTPException(status_code=403, detail=str(exc)) from exc
+    except FileNotFoundError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except Exception as exc:
+        raise HTTPException(status_code=500, detail=f"Erro ao alterar prioridade: {exc}") from exc
+
+
+@app.post("/api/tools/governor/reduce-background")
+def api_tools_governor_reduce_bg(req: GovernorReduceBgRequest) -> Dict[str, Any]:
+    try:
+        fg_pids = get_foreground_window_tree_pids()
+        return reduce_background_priorities(
+            level=req.level,
+            protected_exes=config_mgr.get_all_protected_exes(),
+            core_win_exes=CORE_WINDOWS_PROTECTED,
+            foreground_pids=fg_pids,
+        )
+    except Exception as exc:
+        raise HTTPException(status_code=500, detail=f"Erro ao reduzir processos de fundo: {exc}") from exc
+
+
+@app.post("/api/tools/governor/restore-background")
+def api_tools_governor_restore_bg() -> Dict[str, Any]:
+    try:
+        return restore_background_priorities()
+    except Exception as exc:
+        raise HTTPException(status_code=500, detail=f"Erro ao restaurar prioridades: {exc}") from exc
+
+
+@app.get("/api/tools/peaks")
+def api_tools_peaks() -> Dict[str, Any]:
+    return peak_history_recorder.get_history()
+
+
+@app.post("/api/tools/peaks/snapshot")
+def api_tools_peaks_snapshot() -> Dict[str, Any]:
+    try:
+        entry = peak_history_recorder.record_manual_snapshot()
+        return {"ok": True, "entry": entry, "history": peak_history_recorder.get_history()}
+    except Exception as exc:
+        raise HTTPException(status_code=500, detail=f"Erro ao registrar snapshot de pico: {exc}") from exc
+
+
+@app.delete("/api/tools/peaks")
+def api_tools_peaks_clear() -> Dict[str, Any]:
+    return peak_history_recorder.clear_history()
 
 
 # =============================================================================

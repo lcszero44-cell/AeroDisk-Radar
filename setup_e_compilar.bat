@@ -97,6 +97,7 @@ echo [5/6] Compilando AeroDiskRadar.exe ^(--icon=assets\aerodisk.ico --uac-admin
     --hidden-import "send2trash" ^
     --hidden-import "backend.security_gaming" ^
     --hidden-import "backend.total_optimizer" ^
+    --hidden-import "backend.process_tools" ^
     "%APP_DIR%\launcher.py"
 
 if !errorlevel! neq 0 (
